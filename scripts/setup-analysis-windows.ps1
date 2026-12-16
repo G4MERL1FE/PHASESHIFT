@@ -6,7 +6,9 @@ param(
     [string]$PulseGridRoot,
 
     [Parameter(Mandatory = $true)]
-    [string]$AiRoot
+    [string]$AiRoot,
+
+    [string]$RuntimeRoot = "B:\PHASESHIFT-AI"
 )
 
 $ErrorActionPreference = "Stop"
@@ -22,8 +24,32 @@ function Write-Failure {
 
 try {
     Write-Host "PHASESHIFT - Track Analysis Setup" -ForegroundColor Cyan
-    Write-Host "This installs the local Python analysis dependencies in your Windows user profile."
+    Write-Host "The AI runtime, dependencies, caches and model storage will be installed on B:."
     Write-Host ""
+
+    if (-not (Test-Path "B:\")) {
+        throw "Drive B: is not available. Connect or mount the B: drive, then run setup again."
+    }
+    New-Item -ItemType Directory -Force -Path $RuntimeRoot | Out-Null
+    $RuntimeRoot = (Resolve-Path $RuntimeRoot).Path
+
+    $EnvironmentPath = Join-Path $RuntimeRoot "environment"
+    $ToolsRoot = Join-Path $RuntimeRoot "tools"
+    $CacheRoot = Join-Path $RuntimeRoot "cache"
+    $PipCache = Join-Path $CacheRoot "pip"
+    $UvCache = Join-Path $CacheRoot "uv"
+    $ModelRoot = Join-Path $RuntimeRoot "models"
+    $TempRoot = Join-Path $RuntimeRoot "temp"
+
+    foreach ($directory in @($EnvironmentPath, $ToolsRoot, $CacheRoot, $PipCache, $UvCache, $ModelRoot, $TempRoot)) {
+        New-Item -ItemType Directory -Force -Path $directory | Out-Null
+    }
+
+    # Keep package downloads and temporary extraction off the Windows drive.
+    $env:PIP_CACHE_DIR = $PipCache
+    $env:UV_CACHE_DIR = $UvCache
+    $env:TEMP = $TempRoot
+    $env:TMP = $TempRoot
 
     if (-not (Test-Path (Join-Path $PulseGridRoot "pyproject.toml"))) {
         throw "The PulseGrid analysis project was not found at: $PulseGridRoot"
@@ -45,6 +71,16 @@ try {
         throw "Python 3.12 was not found. Install Python 3.12, then run setup again."
     }
     Write-Host "Using Python: $PythonExecutable" -ForegroundColor DarkGray
+    Write-Host "Using AI runtime folder: $RuntimeRoot" -ForegroundColor DarkGray
+
+    $UvExecutable = Join-Path $ToolsRoot "Scripts\uv.exe"
+    if (-not (Test-Path $UvExecutable)) {
+        Write-Host "Installing uv into the B: tools folder..." -ForegroundColor Cyan
+        & py -3.12 -m pip install --disable-pip-version-check --no-warn-script-location --prefix $ToolsRoot uv
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $UvExecutable)) {
+            throw "Could not install uv into $ToolsRoot. Check available space on B: and your internet connection."
+        }
+    }
 
     $FfmpegCommand = Get-Command ffmpeg -ErrorAction SilentlyContinue
     if (-not $FfmpegCommand) {
@@ -54,25 +90,10 @@ try {
     $FfmpegDirectory = Split-Path -Parent $FfmpegExecutable
     Write-Host "Using FFmpeg: $FfmpegExecutable" -ForegroundColor DarkGray
 
-    $UserScripts = (& py -3.12 -c "import sysconfig; print(sysconfig.get_path('scripts', 'nt_user'))" 2>$null | Select-Object -Last 1).Trim()
-    if (-not $UserScripts) {
-        throw "Could not locate the Python 3.12 user scripts folder."
-    }
-    $UvExecutable = Join-Path $UserScripts "uv.exe"
-    if (-not (Test-Path $UvExecutable)) {
-        Write-Host "Installing the uv Python environment manager..." -ForegroundColor Cyan
-        & py -3.12 -m pip install --user uv
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $UvExecutable)) {
-            throw "Could not install uv for Python 3.12. Check your internet connection and Python installation."
-        }
-    }
-
-    $EnvironmentPath = Join-Path $AppDataPath "analysis-runtime"
-    New-Item -ItemType Directory -Force -Path $AppDataPath | Out-Null
     $env:UV_PROJECT_ENVIRONMENT = $EnvironmentPath
 
     Write-Host ""
-    Write-Host "Installing locked PulseGrid analysis dependencies. This may take several minutes..." -ForegroundColor Cyan
+    Write-Host "Installing locked PulseGrid analysis dependencies on B:. This may take several minutes..." -ForegroundColor Cyan
     & $UvExecutable sync --project $PulseGridRoot --frozen --no-dev --python $PythonExecutable
     if ($LASTEXITCODE -ne 0) {
         throw "Dependency installation failed. The current music library was not changed."
@@ -99,9 +120,15 @@ try {
         pythonExecutable = $EnvironmentPython
         aiPython = $EnvironmentPython
         ffmpegDirectory = $FfmpegDirectory
+        aiHome = $RuntimeRoot
+        modelDirectory = $ModelRoot
+        cacheDirectory = $CacheRoot
+        tempDirectory = $TempRoot
         preparedAt = (Get-Date).ToUniversalTime().ToString("o")
     } | ConvertTo-Json -Depth 4
 
+    # Keep only the small runtime pointer in Electron userData on C:.
+    New-Item -ItemType Directory -Force -Path $AppDataPath | Out-Null
     $ConfigurationPath = Join-Path $AppDataPath "analysis-runtime.json"
     $TemporaryPath = "$ConfigurationPath.tmp"
     Set-Content -Path $TemporaryPath -Value $Configuration -Encoding UTF8
@@ -109,6 +136,7 @@ try {
 
     Write-Host ""
     Write-Host "Track analysis setup completed successfully." -ForegroundColor Green
+    Write-Host "AI environment, dependencies, caches and model folder: $RuntimeRoot"
     Write-Host "Restart PHASESHIFT. BPM, key, structure analysis and set creation will then be available."
 }
 catch {
