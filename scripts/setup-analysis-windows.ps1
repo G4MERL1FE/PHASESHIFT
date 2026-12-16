@@ -3,7 +3,10 @@ param(
     [string]$AppDataPath,
 
     [Parameter(Mandatory = $true)]
-    [string]$PulseGridRoot
+    [string]$PulseGridRoot,
+
+    [Parameter(Mandatory = $true)]
+    [string]$AiRoot
 )
 
 $ErrorActionPreference = "Stop"
@@ -27,6 +30,9 @@ try {
     }
     if (-not (Test-Path (Join-Path $PulseGridRoot "uv.lock"))) {
         throw "The locked dependency file (uv.lock) is missing from the PulseGrid project."
+    }
+    if (-not (Test-Path (Join-Path $AiRoot "pyproject.toml"))) {
+        throw "The PHASESHIFT-AI service source was not found at: $AiRoot"
     }
 
     $PythonCommand = Get-Command py -ErrorAction SilentlyContinue
@@ -77,14 +83,21 @@ try {
         throw "The analysis environment was created, but its Python executable is missing."
     }
 
-    Write-Host "Checking the installed analysis libraries..." -ForegroundColor Cyan
-    & $EnvironmentPython -c "import librosa, numpy, pedalboard, pydub, pyloudnorm, scipy, soundfile, yaml; print('Analysis dependencies ready')"
+    Write-Host "Installing the separate PHASESHIFT-AI service..." -ForegroundColor Cyan
+    & $UvExecutable pip install --python $EnvironmentPython $AiRoot
     if ($LASTEXITCODE -ne 0) {
-        throw "The analysis libraries did not pass their import check."
+        throw "PHASESHIFT-AI could not be installed in the local analysis environment."
+    }
+
+    Write-Host "Checking the installed analysis libraries and AI service..." -ForegroundColor Cyan
+    & $EnvironmentPython -c "import librosa, numpy, pedalboard, pydub, pyloudnorm, scipy, soundfile, yaml, phaseshift_ai; print('Analysis libraries and PHASESHIFT-AI ready')"
+    if ($LASTEXITCODE -ne 0) {
+        throw "The analysis libraries or PHASESHIFT-AI failed their import check."
     }
 
     $Configuration = @{
         pythonExecutable = $EnvironmentPython
+        aiPython = $EnvironmentPython
         ffmpegDirectory = $FfmpegDirectory
         preparedAt = (Get-Date).ToUniversalTime().ToString("o")
     } | ConvertTo-Json -Depth 4
