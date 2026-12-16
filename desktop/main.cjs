@@ -10,6 +10,9 @@ app.setAppUserModelId("com.phaseshift.dj");
 
 let mainWindow = null;
 let localService = null;
+let aiService = null;
+let aiServiceUrl = null;
+let aiSessionToken = null;
 let serviceUrl = null;
 let isQuitting = false;
 let startupError = null;
@@ -73,6 +76,7 @@ async function readAnalysisRuntimeEnvironment() {
         : [currentPath];
       return {
         PULSEGRID_PYTHON: pythonExecutable,
+        PHASESHIFT_AI_PYTHON: String(configuration.aiPython || pythonExecutable),
         PATH: pathEntries.filter(Boolean).join(path.delimiter),
       };
     }
@@ -105,6 +109,8 @@ function launchAnalysisSetup() {
     app.getPath("userData"),
     "-PulseGridRoot",
     pulseGridRoot(),
+    "-AiRoot",
+    app.isPackaged ? path.join(process.resourcesPath, "phaseshift-ai") : path.resolve(__dirname, "..", "vendor", "phaseshift-ai"),
   ], {
     detached: true,
     stdio: "ignore",
@@ -119,12 +125,81 @@ function launchAnalysisSetup() {
   child.unref();
 }
 
+async function startAiService(dataDirectory, analysisEnvironment) {
+  const pythonExecutable = analysisEnvironment.PHASESHIFT_AI_PYTHON;
+  if (!pythonExecutable || !fs.existsSync(pythonExecutable)) {
+    console.warn("PHASESHIFT-AI is not installed yet. Run Tools > Set up / repair track analysis, then restart PHASESHIFT.");
+    return null;
+  }
+
+  aiSessionToken = crypto.randomBytes(32).toString("hex");
+  const libraryRoot = path.join(dataDirectory, "library");
+  const child = spawn(pythonExecutable, ["-m", "phaseshift_ai", "--host", "127.0.0.1", "--port", "0"], {
+    cwd: app.getPath("userData"),
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      PHASESHIFT_AI_TOKEN: aiSessionToken,
+      PHASESHIFT_LIBRARY_ROOT: libraryRoot,
+    },
+  });
+  aiService = child;
+
+  try {
+    aiServiceUrl = await new Promise((resolve, reject) => {
+      let output = "";
+      let errors = "";
+      let settled = false;
+      const finish = (error, url) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (error) reject(error);
+        else resolve(url);
+      };
+      const inspect = (chunk) => {
+        output = (output + chunk.toString()).slice(-12000);
+        const match = output.match(/Uvicorn running on http:\/\/127\.0\.0\.1:(\d+)/i);
+        if (match) finish(null, `http://127.0.0.1:${match[1]}`);
+      };
+      const timer = setTimeout(() => finish(new Error(`PHASESHIFT-AI did not start. ${errors.slice(-3000)}`)), 30000);
+      child.stdout.on("data", inspect);
+      child.stderr.on("data", (chunk) => {
+        errors = (errors + chunk.toString()).slice(-12000);
+        inspect(chunk);
+      });
+      child.once("error", (error) => finish(error));
+      child.once("exit", (code) => finish(new Error(`PHASESHIFT-AI exited during startup (code ${code}). ${errors.slice(-3000)}`)));
+    });
+    const health = await fetch(`${aiServiceUrl}/api/v1/health`, {
+      headers: { authorization: `Bearer ${aiSessionToken}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!health.ok) throw new Error(`PHASESHIFT-AI health check failed (${health.status}).`);
+    console.log(`PHASESHIFT-AI ready at ${aiServiceUrl}`);
+    child.once("exit", (code) => {
+      if (!isQuitting) console.warn(`PHASESHIFT-AI stopped (code ${code}). AI analysis will be unavailable until PHASESHIFT is restarted.`);
+      aiServiceUrl = null;
+    });
+    return aiServiceUrl;
+  } catch (error) {
+    console.warn("PHASESHIFT-AI could not start. Manual DJ operation remains available:", error.message);
+    child.kill();
+    aiService = null;
+    aiServiceUrl = null;
+    aiSessionToken = null;
+    return null;
+  }
+}
+
 async function startLocalService() {
   const root = pulseGridRoot();
   const serverPath = path.join(root, "digital-mixer", "server.mjs");
   const sessionToken = crypto.randomBytes(32).toString("hex");
   const dataDirectory = path.join(app.getPath("userData"), "library-data");
   const analysisEnvironment = await readAnalysisRuntimeEnvironment();
+  await startAiService(dataDirectory, analysisEnvironment);
 
   localService = utilityProcess.fork(serverPath, [], {
     cwd: root,
@@ -138,6 +213,8 @@ async function startLocalService() {
       PULSEGRID_PORT: "0",
       PULSEGRID_DATA_DIR: dataDirectory,
       PULSEGRID_SESSION_TOKEN: sessionToken,
+      PHASESHIFT_AI_URL: aiServiceUrl || "",
+      PHASESHIFT_AI_TOKEN: aiSessionToken || "",
     },
   });
 
@@ -232,7 +309,7 @@ function installApplicationMenu() {
       label: "Tools",
       submenu: [
         {
-          label: "Set up / repair track analysis…",
+          label: "Set up / repair AI & track analysis…",
           click: () => launchAnalysisSetup(),
         },
       ],
@@ -341,6 +418,10 @@ app.on("before-quit", () => {
   if (localService) {
     localService.kill();
     localService = null;
+  }
+  if (aiService) {
+    aiService.kill();
+    aiService = null;
   }
 });
 
