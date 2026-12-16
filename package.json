@@ -1,0 +1,66 @@
+{
+  "name": "phaseshift",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PHASESHIFT Windows DJ workstation",
+  "main": "desktop/main.cjs",
+  "type": "commonjs",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "check": "node --check desktop/main.cjs && node --check desktop/preload.cjs && node --check vendor/pulsegrid/digital-mixer/server.mjs && node --check vendor/pulsegrid/digital-mixer/app.js && node --check vendor/pulsegrid/digital-mixer/analysis-worker.js && node --check vendor/pulsegrid/digital-mixer/pitch-processor.js",
+    "test": "node --test vendor/pulsegrid/digital-mixer/*.test.mjs",
+    "build:dir": "electron-builder --dir",
+    "build:win": "electron-builder --win nsis"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "com.phaseshift.dj",
+    "productName": "PHASESHIFT",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "desktop/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/pulsegrid",
+        "to": "pulsegrid",
+        "filter": [
+          "digital-mixer/**",
+          "skills/bass-set-maker/**",
+          "pyproject.toml",
+          "uv.lock",
+          "package.json",
+          "LICENSE",
+          "THIRD_PARTY_NOTICES.md"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "sign": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "PHASESHIFT"
+    }
+  }
+}
