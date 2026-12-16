@@ -32,9 +32,10 @@ git submodule update --init --recursive
 
 1. Download and run the PHASESHIFT Windows installer.
 2. Start PHASESHIFT from the Start menu or desktop shortcut.
-3. Use **ADD TRACKS** or **ADD FOLDER** to import audio into the local library.
-4. To enable BPM/key/structure analysis and Set Creation, open **Tools → Set up track analysis**. This prepares a private Python 3.12 environment under the current Windows user's PHASESHIFT app-data folder. It requires Python 3.12 and FFmpeg on PATH, plus an internet connection for the first dependency download.
-5. When setup completes, close and restart PHASESHIFT.
+3. Use **ADD TRACKS** in the top bar, **File → Add tracks…**, or **ADD FOLDER** in the library browser to import audio into the local library.
+4. Each deck has its own **EJECT** control. Eject stops playback and unloads the track from that deck only; it does not delete the audio from your library. To remove a track from the library, use the separate remove action in the library browser.
+5. To enable BPM/key/structure analysis and Set Creation, open **Tools → Set up track analysis**. This prepares a private Python 3.12 environment under the current Windows user's PHASESHIFT app-data folder. It requires Python 3.12 and FFmpeg on PATH, plus an internet connection for the first dependency download.
+6. When setup completes, close and restart PHASESHIFT.
 
 Manual decks, mixing, local playback and the persistent library do not require the Python analysis environment or a GPU. If analysis setup is not completed, the app reports that analysis is unavailable rather than generating fake BPM or cue data.
 
