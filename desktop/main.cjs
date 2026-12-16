@@ -9,6 +9,7 @@ let mainWindow = null;
 let localService = null;
 let serviceUrl = null;
 let isQuitting = false;
+let startupError = null;
 
 function pulseGridRoot() {
   return app.isPackaged
@@ -142,7 +143,7 @@ function installApplicationMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-function createMainWindow() {
+function createMainWindow(initialUrl = serviceUrl || errorPage("PHASESHIFT could not start", startupError || "The local DJ service is unavailable.")) {
   mainWindow = new BrowserWindow({
     title: "PHASESHIFT",
     width: 1560,
@@ -162,7 +163,7 @@ function createMainWindow() {
     },
   });
 
-  const allowedOrigin = new URL(serviceUrl).origin;
+  const allowedOrigin = initialUrl.startsWith("http://127.0.0.1:") ? new URL(initialUrl).origin : null;
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     try {
       const parsed = new URL(url);
@@ -177,7 +178,8 @@ function createMainWindow() {
 
   mainWindow.webContents.on("will-navigate", (event, navigationUrl) => {
     try {
-      if (new URL(navigationUrl).origin !== allowedOrigin) event.preventDefault();
+      if (navigationUrl.startsWith("data:text/html;charset=utf-8,")) return;
+      if (!allowedOrigin || new URL(navigationUrl).origin !== allowedOrigin) event.preventDefault();
     } catch {
       event.preventDefault();
     }
@@ -186,8 +188,9 @@ function createMainWindow() {
   mainWindow.webContents.on("will-attach-webview", (event) => event.preventDefault());
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   mainWindow.on("closed", () => { mainWindow = null; });
-  mainWindow.loadURL(serviceUrl).catch((error) => {
-    mainWindow?.loadURL(errorPage("Could not open PHASESHIFT", error.message || String(error)));
+  mainWindow.loadURL(initialUrl).catch((error) => {
+    startupError = error.message || String(error);
+    mainWindow?.loadURL(errorPage("Could not open PHASESHIFT", startupError));
   });
 }
 
@@ -197,12 +200,12 @@ app.whenReady().then(async () => {
     await startLocalService();
     createMainWindow();
   } catch (error) {
-    createMainWindow();
-    mainWindow?.loadURL(errorPage("PHASESHIFT could not start", error.message || String(error)));
+    startupError = error.message || String(error);
+    createMainWindow(errorPage("PHASESHIFT could not start", startupError));
   }
 
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0 && serviceUrl) createMainWindow();
+    if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
   });
 });
 
