@@ -1,0 +1,219 @@
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { app, BrowserWindow, Menu, shell, utilityProcess } = require("electron");
+
+app.setName("PHASESHIFT");
+app.setAppUserModelId("com.phaseshift.dj");
+
+let mainWindow = null;
+let localService = null;
+let serviceUrl = null;
+let isQuitting = false;
+
+function pulseGridRoot() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, "pulsegrid")
+    : path.resolve(__dirname, "..", "vendor", "pulsegrid");
+}
+
+function waitForServiceReady(child, timeoutMs = 25000) {
+  return new Promise((resolve, reject) => {
+    let output = "";
+    let errors = "";
+    let settled = false;
+
+    const finish = (error, url) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(url);
+    };
+
+    const inspectOutput = (chunk) => {
+      output = (output + chunk.toString()).slice(-12000);
+      const match = output.match(/PULSEGRID ready at (http:\/\/127\.0\.0\.1:\d+\/digital-mixer\/)/);
+      if (match) finish(null, match[1]);
+    };
+
+    const timer = setTimeout(() => {
+      child.kill();
+      finish(new Error(
+        `The local DJ service did not start within ${Math.round(timeoutMs / 1000)} seconds.\n\n${errors.slice(-5000)}`,
+      ));
+    }, timeoutMs);
+
+    if (child.stdout) child.stdout.on("data", inspectOutput);
+    if (child.stderr) {
+      child.stderr.on("data", (chunk) => {
+        errors = (errors + chunk.toString()).slice(-12000);
+      });
+    }
+    child.once("exit", (code) => {
+      finish(new Error(`The local DJ service exited during startup (code ${code}).\n\n${errors.slice(-5000)}`));
+    });
+  });
+}
+
+async function startLocalService() {
+  const root = pulseGridRoot();
+  const serverPath = path.join(root, "digital-mixer", "server.mjs");
+  const sessionToken = crypto.randomBytes(32).toString("hex");
+  const dataDirectory = path.join(app.getPath("userData"), "library-data");
+
+  localService = utilityProcess.fork(serverPath, [], {
+    cwd: root,
+    serviceName: "PHASESHIFT local DJ and library service",
+    stdio: "pipe",
+    env: {
+      ...process.env,
+      PHASESHIFT_DESKTOP: "1",
+      PULSEGRID_HOST: "127.0.0.1",
+      PULSEGRID_PORT: "0",
+      PULSEGRID_DATA_DIR: dataDirectory,
+      PULSEGRID_SESSION_TOKEN: sessionToken,
+    },
+  });
+
+  serviceUrl = await waitForServiceReady(localService);
+  localService.on("exit", (code) => {
+    if (isQuitting || !mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.loadURL(errorPage(
+      "The local DJ service stopped",
+      `PHASESHIFT's local library and audio service exited (code ${code}). Close and restart PHASESHIFT.`,
+    ));
+  });
+  return serviceUrl;
+}
+
+function errorPage(title, message) {
+  const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[char]);
+  return `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>PHASESHIFT — startup problem</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f12;color:#d9e1e5;font:15px/1.6 Segoe UI,Arial,sans-serif}
+  main{width:min(640px,calc(100% - 48px));padding:36px;border:1px solid #29343a;background:#11171b}
+  h1{margin:0 0 12px;font-size:25px;letter-spacing:.08em}p{color:#9eabb2}small{color:#68777f}
+</style>
+<main><h1>${escape(title)}</h1><p>${escape(message)}</p><small>PHASESHIFT local-first DJ workstation</small></main>
+</html>`)}`;
+}
+
+function installApplicationMenu() {
+  const template = [
+    {
+      label: "File",
+      submenu: [
+        {
+          label: "Add tracks…",
+          accelerator: "CmdOrCtrl+O",
+          click: () => mainWindow?.webContents.send("phaseshift:add-tracks"),
+        },
+        {
+          label: "Add folder…",
+          accelerator: "CmdOrCtrl+Shift+O",
+          click: () => mainWindow?.webContents.send("phaseshift:add-folder"),
+        },
+        { type: "separator" },
+        { role: "quit" },
+      ],
+    },
+    {
+      label: "View",
+      submenu: [
+        { role: "reload" },
+        { role: "togglefullscreen" },
+        { role: "toggleDevTools" },
+      ],
+    },
+    {
+      label: "Help",
+      submenu: [
+        {
+          label: "PHASESHIFT on GitHub",
+          click: () => shell.openExternal("https://github.com/G4MERL1FE/PHASESHIFT"),
+        },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function createMainWindow() {
+  mainWindow = new BrowserWindow({
+    title: "PHASESHIFT",
+    width: 1560,
+    height: 980,
+    minWidth: 1120,
+    minHeight: 720,
+    show: false,
+    backgroundColor: "#0b0f12",
+    autoHideMenuBar: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+    },
+  });
+
+  const allowedOrigin = new URL(serviceUrl).origin;
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        void shell.openExternal(parsed.toString());
+      }
+    } catch {
+      // Invalid or unsupported URLs are ignored.
+    }
+    return { action: "deny" };
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, navigationUrl) => {
+    try {
+      if (new URL(navigationUrl).origin !== allowedOrigin) event.preventDefault();
+    } catch {
+      event.preventDefault();
+    }
+  });
+
+  mainWindow.webContents.on("will-attach-webview", (event) => event.preventDefault());
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.on("closed", () => { mainWindow = null; });
+  mainWindow.loadURL(serviceUrl).catch((error) => {
+    mainWindow?.loadURL(errorPage("Could not open PHASESHIFT", error.message || String(error)));
+  });
+}
+
+app.whenReady().then(async () => {
+  installApplicationMenu();
+  try {
+    await startLocalService();
+    createMainWindow();
+  } catch (error) {
+    createMainWindow();
+    mainWindow?.loadURL(errorPage("PHASESHIFT could not start", error.message || String(error)));
+  }
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0 && serviceUrl) createMainWindow();
+  });
+});
+
+app.on("before-quit", () => {
+  isQuitting = true;
+  if (localService) {
+    localService.kill();
+    localService = null;
+  }
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
