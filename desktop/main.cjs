@@ -91,16 +91,23 @@ function launchAnalysisSetup() {
   const scriptPath = app.isPackaged
     ? path.join(process.resourcesPath, "tools", "setup-analysis-windows.ps1")
     : path.resolve(__dirname, "..", "scripts", "setup-analysis-windows.ps1");
+
   if (!fs.existsSync(scriptPath)) {
+    const message = `The analysis setup script is missing: ${scriptPath}`;
+    console.error(message);
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("phaseshift:setup-error", "The analysis setup script is missing. Reinstall PHASESHIFT or update the source checkout.");
+      mainWindow.webContents.send("phaseshift:setup-error", message);
     }
     return;
   }
 
-  const child = spawn("powershell.exe", [
+  // Launch through cmd.exe's START command. This explicitly creates a new
+  // visible console window even though Electron itself is a GUI application.
+  // -NoExit keeps the PowerShell window open so setup output/errors are visible.
+  const powershellArgs = [
     "-NoLogo",
     "-NoProfile",
+    "-NoExit",
     "-ExecutionPolicy",
     "Bypass",
     "-File",
@@ -110,23 +117,27 @@ function launchAnalysisSetup() {
     "-PulseGridRoot",
     pulseGridRoot(),
     "-AiRoot",
-    app.isPackaged ? path.join(process.resourcesPath, "phaseshift-ai") : path.resolve(__dirname, "..", "vendor", "phaseshift-ai"),
-  ], {
-    // Do not set detached:true here. On Windows that requests DETACHED_PROCESS,
-    // which can prevent the PowerShell console window from being created.
-    // A normal spawn with windowsHide:false gives the user a visible setup window.
+    app.isPackaged
+      ? path.join(process.resourcesPath, "phaseshift-ai")
+      : path.resolve(__dirname, "..", "vendor", "phaseshift-ai"),
+  ];
+
+  const quote = (value) => `"${String(value).replace(/"/g, '""')}"`;
+  const command = ["start", '""', "powershell.exe", ...powershellArgs.map(quote)].join(" ");
+  const child = spawn("cmd.exe", ["/d", "/s", "/c", command], {
     stdio: "ignore",
-    windowsHide: false,
+    windowsHide: true,
   });
+
   child.once("error", (error) => {
     console.error("Could not launch PHASESHIFT analysis setup:", error);
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("phaseshift:setup-error", error.message || String(error));
     }
   });
-  child.once("exit", (code, signal) => {
+  child.once("exit", (code) => {
     if (code !== 0) {
-      console.error(`PHASESHIFT analysis setup exited (code ${code}, signal ${signal || "none"}).`);
+      console.error(`PHASESHIFT setup window launcher exited with code ${code}.`);
     }
   });
 }
