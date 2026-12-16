@@ -119,8 +119,7 @@ function launchAnalysisSetup() {
     },
   });
   setupWindow.on("closed", () => { setupWindow = null; });
-  setupWindow.loadFile(path.join(__dirname, "setup.html"));
-
+  setupWindow.webContents.once("did-finish-load", () => {
   const sendSetupEvent = (channel, payload) => {
     if (setupWindow && !setupWindow.isDestroyed()) {
       setupWindow.webContents.send(channel, payload);
@@ -185,6 +184,7 @@ function launchAnalysisSetup() {
         ? "Setup process finished. Restart PHASESHIFT to load the analysis service."
         : `Setup process ended with exit code ${code === null ? "unknown" : code}${signal ? ` (signal ${signal})` : ""}. Review the output above.`,
     });
+  });
   });
 }
 
