@@ -28,6 +28,16 @@ If the repository was cloned without submodules:
 git submodule update --init --recursive
 ```
 
+## Installing the Windows preview
+
+1. Download and run the PHASESHIFT Windows installer.
+2. Start PHASESHIFT from the Start menu or desktop shortcut.
+3. Use **ADD TRACKS** or **ADD FOLDER** to import audio into the local library.
+4. To enable BPM/key/structure analysis and Set Creation, open **Tools → Set up track analysis**. This prepares a private Python 3.12 environment under the current Windows user's PHASESHIFT app-data folder. It requires Python 3.12 and FFmpeg on PATH, plus an internet connection for the first dependency download.
+5. When setup completes, close and restart PHASESHIFT.
+
+Manual decks, mixing, local playback and the persistent library do not require the Python analysis environment or a GPU. If analysis setup is not completed, the app reports that analysis is unavailable rather than generating fake BPM or cue data.
+
 ## Development prerequisites
 
 - Windows 10/11 x64.
@@ -36,14 +46,14 @@ git submodule update --init --recursive
 - Python 3.12 (the PulseGrid dependency set supports Python 3.11 to 3.12).
 - FFmpeg available on PATH.
 
-Run the PowerShell setup script:
+Run the developer setup script:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\setup-windows.ps1
 ```
 
-Start the desktop app:
+Start the desktop app from the source checkout:
 
 ```powershell
 .\scripts\run-windows.ps1
@@ -55,7 +65,7 @@ To build an unsigned Windows NSIS installer:
 .\scripts\build-windows.ps1
 ```
 
-The installer is written to `release\`. Windows may display a SmartScreen warning because the initial build is unsigned. Code signing will be added before public distribution.
+The installer is written to `release\`. Windows may display a SmartScreen warning because the installer is unsigned. Code signing will be added before public distribution.
 
 ## Music library behaviour
 
@@ -81,7 +91,7 @@ The existing PulseGrid Set Creation workflow continues to use the same library e
 
 ## Current limitations
 
-- The first installer includes the Electron shell and PulseGrid frontend/service source. The Python analysis environment and FFmpeg are not embedded into the installer yet; use the setup prerequisites above for full PulseGrid analysis.
+- The installer includes the Electron shell, PulseGrid frontend/service source and a setup script for the optional Python analysis environment. Python packages are downloaded to the user's PHASESHIFT app-data folder on first setup; FFmpeg remains a separate prerequisite.
 - Manual playback, the mixer and persistent import/remove do not require a GPU.
 - AI features are not connected in this first desktop shell. The separate PHASESHIFT-AI service will be connected through `API-CONTRACT.md`.
 - Model download, model activation and rollback are part of the future model-manager milestone.
