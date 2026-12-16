@@ -116,5 +116,5 @@ catch {
 }
 finally {
     Write-Host ""
-    Read-Host "Press Enter to close this window"
+    if ($env:PHASESHIFT_SETUP_GUI -ne "1") { Read-Host "Press Enter to close this window" }
 }
