@@ -32,14 +32,23 @@ if (-not (Test-Path "vendor/pulsegrid/digital-mixer/server.mjs")) {
     throw "PulseGrid submodule was not initialised. Check your Git access and run git submodule update --init --recursive."
 }
 
-if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+$UvCommand = Get-Command uv -ErrorAction SilentlyContinue
+$UvPrefix = @()
+if (-not $UvCommand) {
     py -3.12 -m pip install --user uv
     if ($LASTEXITCODE -ne 0) { throw "Could not install uv. Install it from https://docs.astral.sh/uv/ and run setup again." }
+    $UvCommand = Get-Command uv -ErrorAction SilentlyContinue
+}
+if ($UvCommand) {
+    $UvExecutable = $UvCommand.Source
+} else {
+    $UvExecutable = "py"
+    $UvPrefix = @("-3.12", "-m", "uv")
 }
 
 Push-Location "vendor/pulsegrid"
 try {
-    uv sync --frozen --no-dev --python 3.12
+    & $UvExecutable @UvPrefix sync --frozen --no-dev --python 3.12
     if ($LASTEXITCODE -ne 0) { throw "Could not install the PulseGrid Python analysis dependencies." }
 }
 finally {
