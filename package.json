@@ -11,7 +11,7 @@
     "check": "node --check desktop/main.cjs && node --check desktop/preload.cjs && node --check vendor/pulsegrid/digital-mixer/server.mjs && node --check vendor/pulsegrid/digital-mixer/app.js && node --check vendor/pulsegrid/digital-mixer/analysis-worker.js && node --check vendor/pulsegrid/digital-mixer/pitch-processor.js",
     "test": "node --test vendor/pulsegrid/digital-mixer/*.test.mjs",
     "build:dir": "electron-builder --dir",
-    "build:win": "electron-builder --win nsis"
+    "build:win": "electron-builder --win nsis --publish never"
   },
   "engines": {
     "node": ">=22"
