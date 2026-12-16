@@ -191,7 +191,7 @@ function installApplicationMenu() {
       label: "Tools",
       submenu: [
         {
-          label: "Set up track analysis…",
+          label: "Set up / repair track analysis…",
           click: () => launchAnalysisSetup(),
         },
       ],
