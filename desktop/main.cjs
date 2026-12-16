@@ -1,5 +1,8 @@
 const path = require("node:path");
+const fs = require("node:fs");
+const fsp = require("node:fs/promises");
 const crypto = require("node:crypto");
+const { spawn } = require("node:child_process");
 const { app, BrowserWindow, Menu, shell, utilityProcess } = require("electron");
 
 app.setName("PHASESHIFT");
@@ -56,11 +59,71 @@ function waitForServiceReady(child, timeoutMs = 25000) {
   });
 }
 
+async function readAnalysisRuntimeEnvironment() {
+  const configurationPath = path.join(app.getPath("userData"), "analysis-runtime.json");
+  try {
+    const configuration = JSON.parse(await fsp.readFile(configurationPath, "utf8"));
+    const pythonExecutable = String(configuration.pythonExecutable || "");
+    const ffmpegDirectory = String(configuration.ffmpegDirectory || "");
+    if (pythonExecutable && fs.existsSync(pythonExecutable)) {
+      const currentPath = process.env.PATH || "";
+      const pathEntries = ffmpegDirectory && fs.existsSync(ffmpegDirectory)
+        ? [ffmpegDirectory, currentPath]
+        : [currentPath];
+      return {
+        PULSEGRID_PYTHON: pythonExecutable,
+        PATH: pathEntries.filter(Boolean).join(path.delimiter),
+      };
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") console.warn("Could not read the PHASESHIFT analysis runtime configuration:", error.message);
+  }
+  return {};
+}
+
+function launchAnalysisSetup() {
+  if (process.platform !== "win32") return;
+  const scriptPath = app.isPackaged
+    ? path.join(process.resourcesPath, "tools", "setup-analysis-windows.ps1")
+    : path.resolve(__dirname, "..", "scripts", "setup-analysis-windows.ps1");
+  if (!fs.existsSync(scriptPath)) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("phaseshift:setup-error", "The analysis setup script is missing. Reinstall PHASESHIFT or update the source checkout.");
+    }
+    return;
+  }
+
+  const child = spawn("powershell.exe", [
+    "-NoLogo",
+    "-NoProfile",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-File",
+    scriptPath,
+    "-AppDataPath",
+    app.getPath("userData"),
+    "-PulseGridRoot",
+    pulseGridRoot(),
+  ], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: false,
+  });
+  child.once("error", (error) => {
+    console.error("Could not launch PHASESHIFT analysis setup:", error);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("phaseshift:setup-error", error.message || String(error));
+    }
+  });
+  child.unref();
+}
+
 async function startLocalService() {
   const root = pulseGridRoot();
   const serverPath = path.join(root, "digital-mixer", "server.mjs");
   const sessionToken = crypto.randomBytes(32).toString("hex");
   const dataDirectory = path.join(app.getPath("userData"), "library-data");
+  const analysisEnvironment = await readAnalysisRuntimeEnvironment();
 
   localService = utilityProcess.fork(serverPath, [], {
     cwd: root,
@@ -68,6 +131,7 @@ async function startLocalService() {
     stdio: "pipe",
     env: {
       ...process.env,
+      ...analysisEnvironment,
       PHASESHIFT_DESKTOP: "1",
       PULSEGRID_HOST: "127.0.0.1",
       PULSEGRID_PORT: "0",
@@ -120,6 +184,15 @@ function installApplicationMenu() {
         },
         { type: "separator" },
         { role: "quit" },
+      ],
+    },
+    {
+      label: "Tools",
+      submenu: [
+        {
+          label: "Set up track analysis…",
+          click: () => launchAnalysisSetup(),
+        },
       ],
     },
     {
