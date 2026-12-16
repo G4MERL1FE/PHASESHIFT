@@ -32,16 +32,21 @@ jobs:
       - name: Check JavaScript syntax
         run: npm run check
 
-      - name: Validate Windows analysis setup script syntax
+      - name: Validate Windows setup script syntax
         shell: powershell
         run: |
           $null = [scriptblock]::Create((Get-Content "scripts/setup-analysis-windows.ps1" -Raw))
+          $null = [scriptblock]::Create((Get-Content "scripts/smoke-test-windows.ps1" -Raw))
 
       - name: Run PulseGrid regression and library tests
         run: npm test
 
       - name: Build Windows installer
         run: npm run build:win
+
+      - name: Install and smoke test packaged PHASESHIFT
+        shell: powershell
+        run: .\scripts\smoke-test-windows.ps1
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
