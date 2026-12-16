@@ -112,7 +112,9 @@ function launchAnalysisSetup() {
     "-AiRoot",
     app.isPackaged ? path.join(process.resourcesPath, "phaseshift-ai") : path.resolve(__dirname, "..", "vendor", "phaseshift-ai"),
   ], {
-    detached: true,
+    // Do not set detached:true here. On Windows that requests DETACHED_PROCESS,
+    // which can prevent the PowerShell console window from being created.
+    // A normal spawn with windowsHide:false gives the user a visible setup window.
     stdio: "ignore",
     windowsHide: false,
   });
@@ -122,7 +124,11 @@ function launchAnalysisSetup() {
       mainWindow.webContents.send("phaseshift:setup-error", error.message || String(error));
     }
   });
-  child.unref();
+  child.once("exit", (code, signal) => {
+    if (code !== 0) {
+      console.error(`PHASESHIFT analysis setup exited (code ${code}, signal ${signal || "none"}).`);
+    }
+  });
 }
 
 async function startAiService(dataDirectory, analysisEnvironment) {
