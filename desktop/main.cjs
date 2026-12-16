@@ -9,6 +9,7 @@ app.setName("PHASESHIFT");
 app.setAppUserModelId("com.phaseshift.dj");
 
 let mainWindow = null;
+let setupWindow = null;
 let localService = null;
 let aiService = null;
 let aiServiceUrl = null;
@@ -88,57 +89,102 @@ async function readAnalysisRuntimeEnvironment() {
 
 function launchAnalysisSetup() {
   if (process.platform !== "win32") return;
-  const scriptPath = app.isPackaged
-    ? path.join(process.resourcesPath, "tools", "setup-analysis-windows.ps1")
-    : path.resolve(__dirname, "..", "scripts", "setup-analysis-windows.ps1");
-
-  if (!fs.existsSync(scriptPath)) {
-    const message = `The analysis setup script is missing: ${scriptPath}`;
-    console.error(message);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("phaseshift:setup-error", message);
-    }
+  if (setupWindow && !setupWindow.isDestroyed()) {
+    setupWindow.focus();
     return;
   }
 
-  // Launch through cmd.exe's START command. This explicitly creates a new
-  // visible console window even though Electron itself is a GUI application.
-  // -NoExit keeps the PowerShell window open so setup output/errors are visible.
-  const powershellArgs = [
-    "-NoLogo",
-    "-NoProfile",
-    "-NoExit",
-    "-ExecutionPolicy",
-    "Bypass",
-    "-File",
-    scriptPath,
-    "-AppDataPath",
-    app.getPath("userData"),
-    "-PulseGridRoot",
-    pulseGridRoot(),
-    "-AiRoot",
-    app.isPackaged
-      ? path.join(process.resourcesPath, "phaseshift-ai")
-      : path.resolve(__dirname, "..", "vendor", "phaseshift-ai"),
+  const scriptPath = app.isPackaged
+    ? path.join(process.resourcesPath, "tools", "setup-analysis-windows.ps1")
+    : path.resolve(__dirname, "..", "scripts", "setup-analysis-windows.ps1");
+  const aiRoot = app.isPackaged
+    ? path.join(process.resourcesPath, "phaseshift-ai")
+    : path.resolve(__dirname, "..", "vendor", "phaseshift-ai");
+
+  setupWindow = new BrowserWindow({
+    title: "PHASESHIFT — Track Analysis Setup",
+    width: 820,
+    height: 620,
+    minWidth: 620,
+    minHeight: 420,
+    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+    modal: false,
+    backgroundColor: "#0b0f12",
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  setupWindow.on("closed", () => { setupWindow = null; });
+  setupWindow.loadFile(path.join(__dirname, "setup.html"));
+
+  const sendSetupEvent = (channel, payload) => {
+    if (setupWindow && !setupWindow.isDestroyed()) {
+      setupWindow.webContents.send(channel, payload);
+    }
+  };
+
+  if (!fs.existsSync(scriptPath)) {
+    sendSetupEvent("phaseshift:setup-status", {
+      state: "error",
+      message: `The setup script is missing: ${scriptPath}`,
+    });
+    return;
+  }
+  if (!fs.existsSync(path.join(aiRoot, "pyproject.toml"))) {
+    sendSetupEvent("phaseshift:setup-status", {
+      state: "error",
+      message: `The PHASESHIFT-AI files are missing: ${aiRoot}`,
+    });
+    return;
+  }
+
+  const args = [
+    "-NoLogo", "-NoProfile", "-NonInteractive",
+    "-ExecutionPolicy", "Bypass",
+    "-File", scriptPath,
+    "-AppDataPath", app.getPath("userData"),
+    "-PulseGridRoot", pulseGridRoot(),
+    "-AiRoot", aiRoot,
   ];
 
-  const quote = (value) => `"${String(value).replace(/"/g, '""')}"`;
-  const command = ["start", '""', "powershell.exe", ...powershellArgs.map(quote)].join(" ");
-  const child = spawn("cmd.exe", ["/d", "/s", "/c", command], {
-    stdio: "ignore",
-    windowsHide: true,
+  sendSetupEvent("phaseshift:setup-status", {
+    state: "running",
+    message: "Starting the local track-analysis setup…",
   });
 
-  child.once("error", (error) => {
-    console.error("Could not launch PHASESHIFT analysis setup:", error);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("phaseshift:setup-error", error.message || String(error));
-    }
+  const child = spawn("powershell.exe", args, {
+    cwd: app.getPath("userData"),
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, PHASESHIFT_SETUP_GUI: "1" },
   });
-  child.once("exit", (code) => {
-    if (code !== 0) {
-      console.error(`PHASESHIFT setup window launcher exited with code ${code}.`);
-    }
+
+  let outputBuffer = "";
+  const forwardOutput = (chunk, stream) => {
+    const value = chunk.toString();
+    outputBuffer = (outputBuffer + value).slice(-20000);
+    sendSetupEvent("phaseshift:setup-output", { text: value, stream });
+  };
+  child.stdout.on("data", (chunk) => forwardOutput(chunk, "stdout"));
+  child.stderr.on("data", (chunk) => forwardOutput(chunk, "stderr"));
+  child.once("error", (error) => {
+    sendSetupEvent("phaseshift:setup-status", {
+      state: "error",
+      message: `Windows could not start PowerShell: ${error.message}`,
+    });
+  });
+  child.once("exit", (code, signal) => {
+    const success = code === 0;
+    sendSetupEvent("phaseshift:setup-status", {
+      state: success ? "success" : "error",
+      message: success
+        ? "Setup process finished. Restart PHASESHIFT to load the analysis service."
+        : `Setup process ended with exit code ${code === null ? "unknown" : code}${signal ? ` (signal ${signal})` : ""}. Review the output above.`,
+    });
   });
 }
 
