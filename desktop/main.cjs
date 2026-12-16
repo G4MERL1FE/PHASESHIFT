@@ -152,6 +152,39 @@ async function startLocalService() {
   return serviceUrl;
 }
 
+async function runDesktopSmokeTest() {
+  await startLocalService();
+
+  const pageResponse = await fetch(serviceUrl, { cache: "no-store" });
+  const html = await pageResponse.text();
+  if (!pageResponse.ok || !html.includes("PHASESHIFT")) {
+    throw new Error("The packaged PulseGrid interface did not load correctly.");
+  }
+
+  const setCookie = pageResponse.headers.get("set-cookie") || "";
+  const cookie = setCookie.split(";")[0];
+  if (!cookie.startsWith("phaseshift_session=")) {
+    throw new Error("The packaged app did not establish its local session cookie.");
+  }
+
+  const libraryUrl = new URL("/api/library", serviceUrl);
+  const unauthenticated = await fetch(libraryUrl, { cache: "no-store" });
+  if (unauthenticated.status !== 401) {
+    throw new Error(`The local library API should reject unauthenticated requests (received ${unauthenticated.status}).`);
+  }
+
+  const libraryResponse = await fetch(libraryUrl, {
+    cache: "no-store",
+    headers: { cookie },
+  });
+  const library = await libraryResponse.json();
+  if (!libraryResponse.ok || !library.ok || !Array.isArray(library.tracks)) {
+    throw new Error("The authenticated packaged library API did not return a valid track list.");
+  }
+
+  console.log("PHASESHIFT desktop smoke test passed: service, interface, session and library API.");
+}
+
 function errorPage(title, message) {
   const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -269,6 +302,18 @@ function createMainWindow(initialUrl = serviceUrl || errorPage("PHASESHIFT could
 }
 
 app.whenReady().then(async () => {
+  if (process.argv.includes("--phaseshift-smoke-test")) {
+    try {
+      await runDesktopSmokeTest();
+    } catch (error) {
+      console.error("PHASESHIFT desktop smoke test failed:", error);
+      process.exitCode = 1;
+    } finally {
+      app.quit();
+    }
+    return;
+  }
+
   installApplicationMenu();
   try {
     await startLocalService();
