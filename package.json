@@ -47,6 +47,16 @@
       {
         "from": "scripts/setup-analysis-windows.ps1",
         "to": "tools/setup-analysis-windows.ps1"
+      },
+      {
+        "from": "vendor/phaseshift-ai",
+        "to": "phaseshift-ai",
+        "filter": [
+          "src/**",
+          "pyproject.toml",
+          "README.md",
+          "LICENSE"
+        ]
       }
     ],
     "nsis": {
