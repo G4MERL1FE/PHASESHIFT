@@ -76,7 +76,7 @@ The interface provides three ways to add music:
 
 Imported files are copied into PHASESHIFT's managed local library under the operating system's application-data directory. A SHA-256 hash is used to identify duplicate audio files. Re-adding identical audio is skipped instead of creating duplicate library entries.
 
-Each library item retains a reference to its stored audio file and, once completed, its analysis result and waveform peaks. This lets the library repopulate after PHASESHIFT restarts and allows tracks to be analysed without asking the user to select the original files again.
+The library index, audio files, analysis results, waveform peaks, ratings, tags, hot cues, memory cues and user crates are stored on disk in the PHASESHIFT app-data folder. They do not depend on the browser's local-storage origin or the temporary localhost port, so they survive normal app restarts. Track metadata and crate membership are saved through the local authenticated library API.
 
 Each track row has a remove control. Removing a track:
 - removes PHASESHIFT's managed copy and its saved analysis;
@@ -101,4 +101,6 @@ The existing PulseGrid Set Creation workflow continues to use the same library e
 
 The desktop app stores its library in Electron's per-user application data folder, beneath `PHASESHIFT/library-data`. The exact resolved location depends on the Windows user profile.
 
-Back up that folder before reinstalling Windows or migrating to another PC. It contains PHASESHIFT-managed audio copies, the library index and saved analysis data. User-selected source files elsewhere on the PC are not touched.
+That folder contains PHASESHIFT-managed audio copies, the library index, saved analysis data and persistent library metadata/crates. The optional Python environment is stored separately beneath the same PHASESHIFT app-data directory in `analysis-runtime`.
+
+Back up the PHASESHIFT app-data folder before reinstalling Windows or migrating to another PC. User-selected source files elsewhere on the PC are not touched.
