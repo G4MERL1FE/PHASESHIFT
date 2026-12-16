@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PHASESHIFT — Track Analysis Setup</title>
+<style>
+:root{color-scheme:dark;font:14px/1.5 "Segoe UI",Arial,sans-serif;background:#0b0f12;color:#dce5e9}
+*{box-sizing:border-box}body{margin:0;padding:24px;display:flex;flex-direction:column;height:100vh;gap:14px}
+h1{font-size:19px;letter-spacing:.08em;margin:0}p{margin:0;color:#9eabb2}
+#status{padding:11px 13px;border:1px solid #334149;background:#121a1f;border-radius:6px;color:#cbd6db}
+#status[data-state="error"]{border-color:#9c4b4b;color:#ffb5b5}
+#status[data-state="success"]{border-color:#477b5c;color:#a8e3b9}
+#output{flex:1;min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;background:#070a0c;border:1px solid #29343a;border-radius:6px;color:#c7d1d6;font:12px/1.55 Consolas,"Cascadia Mono",monospace}
+footer{color:#71818a;font-size:12px}
+</style>
+</head>
+<body>
+<h1>PHASESHIFT / TRACK ANALYSIS SETUP</h1>
+<p>This installs the local analysis components separately from your music library. Your imported tracks are not modified.</p>
+<div id="status" data-state="running">Opening setup…</div>
+<pre id="output" aria-live="polite"></pre>
+<footer>Keep this window open while setup is running. When it finishes, restart PHASESHIFT.</footer>
+<script>
+const status=document.getElementById("status");
+const output=document.getElementById("output");
+window.phaseShift.onSetupOutput(({text})=>{
+  output.textContent+=text;
+  output.scrollTop=output.scrollHeight;
+});
+window.phaseShift.onSetupStatus(({state,message})=>{
+  status.dataset.state=state;
+  status.textContent=message;
+});
+window.phaseShift.onSetupError((message)=>{
+  status.dataset.state="error";
+  status.textContent=String(message);
+});
+</script>
+</body>
+</html>
