@@ -153,6 +153,14 @@ async function startLocalService() {
 }
 
 async function runDesktopSmokeTest() {
+  if (!app.isPackaged) {
+    throw new Error("The desktop smoke test must run against the installed package.");
+  }
+  const analysisSetupScript = path.join(process.resourcesPath, "tools", "setup-analysis-windows.ps1");
+  if (!fs.existsSync(analysisSetupScript)) {
+    throw new Error("The optional track-analysis setup script was not packaged with the installer.");
+  }
+
   await startLocalService();
 
   const pageResponse = await fetch(serviceUrl, { cache: "no-store" });
