@@ -45,15 +45,6 @@
         ]
       }
     ],
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": ["x64"]
-        }
-      ],
-      "sign": false
-    },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
