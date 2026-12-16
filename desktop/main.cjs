@@ -62,7 +62,8 @@ function waitForServiceReady(child, timeoutMs = 25000) {
 async function readAnalysisRuntimeEnvironment() {
   const configurationPath = path.join(app.getPath("userData"), "analysis-runtime.json");
   try {
-    const configuration = JSON.parse(await fsp.readFile(configurationPath, "utf8"));
+    const configurationText = (await fsp.readFile(configurationPath, "utf8")).replace(/^\\uFEFF/, "");
+    const configuration = JSON.parse(configurationText);
     const pythonExecutable = String(configuration.pythonExecutable || "");
     const ffmpegDirectory = String(configuration.ffmpegDirectory || "");
     if (pythonExecutable && fs.existsSync(pythonExecutable)) {
