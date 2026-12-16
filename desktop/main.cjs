@@ -167,7 +167,7 @@ function createMainWindow(initialUrl = serviceUrl || errorPage("PHASESHIFT could
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     try {
       const parsed = new URL(url);
-      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      if (parsed.protocol === "https:" && parsed.hostname === "github.com") {
         void shell.openExternal(parsed.toString());
       }
     } catch {
