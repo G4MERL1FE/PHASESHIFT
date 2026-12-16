@@ -162,10 +162,8 @@ function launchAnalysisSetup() {
     env: { ...process.env, PHASESHIFT_SETUP_GUI: "1" },
   });
 
-  let outputBuffer = "";
   const forwardOutput = (chunk, stream) => {
     const value = chunk.toString();
-    outputBuffer = (outputBuffer + value).slice(-20000);
     sendSetupEvent("phaseshift:setup-output", { text: value, stream });
   };
   child.stdout.on("data", (chunk) => forwardOutput(chunk, "stdout"));
@@ -185,6 +183,9 @@ function launchAnalysisSetup() {
         : `Setup process ended with exit code ${code === null ? "unknown" : code}${signal ? ` (signal ${signal})` : ""}. Review the output above.`,
     });
   });
+  });
+  setupWindow.loadFile(path.join(__dirname, "setup.html")).catch((error) => {
+    console.error("Could not load the PHASESHIFT setup window:", error);
   });
 }
 
