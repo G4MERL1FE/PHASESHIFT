@@ -12,4 +12,5 @@ contextBridge.exposeInMainWorld("phaseShift", Object.freeze({
   version: process.versions.electron ? "0.1.0" : "unknown",
   onAddTracks: (callback) => subscribe("phaseshift:add-tracks", callback),
   onAddFolder: (callback) => subscribe("phaseshift:add-folder", callback),
+  onSetupError: (callback) => subscribe("phaseshift:setup-error", callback),
 }));
