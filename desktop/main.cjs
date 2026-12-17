@@ -65,53 +65,61 @@ function waitForServiceReady(child, timeoutMs = 25000) {
 
 async function readAnalysisRuntimeEnvironment() {
   const configurationPath = path.join(app.getPath("userData"), "analysis-runtime.json");
+  let configuration;
   try {
-    const configurationText = (await fsp.readFile(configurationPath, "utf8")).replace(/^\uFEFF/, "");
-    const configuration = JSON.parse(configurationText);
-    const pythonExecutable = String(configuration.pythonExecutable || "");
+    const configurationText = (await fsp.readFile(configurationPath, "utf8")).replace(/^\\uFEFF/, "");
+    configuration = JSON.parse(configurationText);
+  } catch (error) {
+    if (error.code === "ENOENT") return {};
+    throw new Error(`The PHASESHIFT runtime configuration could not be read: ${error.message}`);
+  }
+
+  const configuredDataDirectory = String(configuration.dataDirectory || "");
+  if (!configuredDataDirectory || !path.isAbsolute(configuredDataDirectory)) {
+    throw new Error("PHASESHIFT has a saved storage configuration that is invalid. Run storage setup again; the app will not use C: as a substitute.");
+  }
+  if (!fs.existsSync(configuredDataDirectory) || !fs.statSync(configuredDataDirectory).isDirectory()) {
+    throw new Error(`The configured PHASESHIFT storage location is unavailable: ${configuredDataDirectory}. Reconnect that drive and restart. PHASESHIFT will not fall back to C:.`);
+  }
+
+  const runtimeEnvironment = {
+    PHASESHIFT_DATA_DIR: configuredDataDirectory,
+    PULSEGRID_DATA_DIR: configuredDataDirectory,
+  };
+  const pythonExecutable = String(configuration.pythonExecutable || "");
+  if (pythonExecutable) {
+    if (!path.isAbsolute(pythonExecutable) || !fs.existsSync(pythonExecutable)) {
+      throw new Error(`The configured PHASESHIFT Python environment is missing: ${pythonExecutable}. Repair analysis setup on the selected drive.`);
+    }
     const ffmpegDirectory = String(configuration.ffmpegDirectory || "");
     const aiHome = String(configuration.aiHome || "");
     const modelDirectory = String(configuration.modelDirectory || "");
     const cacheDirectory = String(configuration.cacheDirectory || "");
     const tempDirectory = String(configuration.tempDirectory || "");
-    const runtimeEnvironment = {};
-    const dataDirectory = String(configuration.dataDirectory || "");
-    if (dataDirectory && path.isAbsolute(dataDirectory)) {
-      runtimeEnvironment.PHASESHIFT_DATA_DIR = dataDirectory;
-      runtimeEnvironment.PULSEGRID_DATA_DIR = dataDirectory;
-    }
-    if (pythonExecutable && fs.existsSync(pythonExecutable)) {
-      const currentPath = process.env.PATH || "";
-      const pathEntries = ffmpegDirectory && fs.existsSync(ffmpegDirectory)
-        ? [ffmpegDirectory, currentPath]
-        : [currentPath];
-      Object.assign(runtimeEnvironment, {
-        PULSEGRID_PYTHON: pythonExecutable,
-        PHASESHIFT_AI_PYTHON: String(configuration.aiPython || pythonExecutable),
-        PATH: pathEntries.filter(Boolean).join(path.delimiter),
-      });
-      if (aiHome && fs.existsSync(aiHome)) runtimeEnvironment.PHASESHIFT_AI_HOME = aiHome;
-      if (modelDirectory && fs.existsSync(modelDirectory)) {
-        runtimeEnvironment.PHASESHIFT_MODELS_DIR = modelDirectory;
-        runtimeEnvironment.HF_HOME = path.join(aiHome, "cache", "huggingface");
-        runtimeEnvironment.TORCH_HOME = path.join(aiHome, "cache", "torch");
-      }
-      if (cacheDirectory && fs.existsSync(cacheDirectory)) {
-        runtimeEnvironment.XDG_CACHE_HOME = cacheDirectory;
-        runtimeEnvironment.PIP_CACHE_DIR = path.join(cacheDirectory, "pip");
-        runtimeEnvironment.UV_CACHE_DIR = path.join(cacheDirectory, "uv");
-      }
-      if (tempDirectory && fs.existsSync(tempDirectory)) {
-        runtimeEnvironment.TEMP = tempDirectory;
-        runtimeEnvironment.TMP = tempDirectory;
+    const pathEntries = ffmpegDirectory && fs.existsSync(ffmpegDirectory)
+      ? [ffmpegDirectory, process.env.PATH || ""]
+      : [process.env.PATH || ""];
+    Object.assign(runtimeEnvironment, {
+      PULSEGRID_PYTHON: pythonExecutable,
+      PHASESHIFT_AI_PYTHON: String(configuration.aiPython || pythonExecutable),
+      PATH: pathEntries.filter(Boolean).join(path.delimiter),
+    });
+    for (const [label, directory] of [["AI runtime", aiHome], ["model", modelDirectory], ["cache", cacheDirectory], ["temporary", tempDirectory]]) {
+      if (!directory || !path.isAbsolute(directory) || !fs.existsSync(directory)) {
+        throw new Error(`The configured PHASESHIFT ${label} folder is unavailable: ${directory || "(not configured)"}. Repair setup on the selected drive.`);
       }
     }
-    return runtimeEnvironment;
-  } catch (error) {
-    if (error.code === "ENOENT") return {};
-    throw new Error(`The PHASESHIFT runtime configuration could not be read. Refusing to switch to another data location: ${error.message}`);
+    runtimeEnvironment.PHASESHIFT_AI_HOME = aiHome;
+    runtimeEnvironment.PHASESHIFT_MODELS_DIR = modelDirectory;
+    runtimeEnvironment.HF_HOME = path.join(aiHome, "cache", "huggingface");
+    runtimeEnvironment.TORCH_HOME = path.join(aiHome, "cache", "torch");
+    runtimeEnvironment.XDG_CACHE_HOME = cacheDirectory;
+    runtimeEnvironment.PIP_CACHE_DIR = path.join(cacheDirectory, "pip");
+    runtimeEnvironment.UV_CACHE_DIR = path.join(cacheDirectory, "uv");
+    runtimeEnvironment.TEMP = tempDirectory;
+    runtimeEnvironment.TMP = tempDirectory;
   }
-  return {};
+  return runtimeEnvironment;
 }
 
 function launchAnalysisSetup() {
