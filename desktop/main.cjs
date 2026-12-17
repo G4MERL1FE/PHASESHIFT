@@ -322,6 +322,7 @@ async function prepareDataDirectory(legacyDirectory, targetDirectory) {
     await fsp.rm(stagingDirectory, { recursive: true, force: true });
     throw new Error("PHASESHIFT data migration verification failed. Original library data has been preserved.");
   }
+  await fsp.rmdir(targetDirectory);
   await fsp.rename(stagingDirectory, targetDirectory);
   console.log(`PHASESHIFT library data migrated and verified (${copiedMeasure.files} files, ${copiedMeasure.bytes} bytes). Original C: data was retained.`);
 }
