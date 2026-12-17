@@ -106,8 +106,13 @@ async function readAnalysisRuntimeEnvironment() {
     throw new Error(`The PHASESHIFT runtime configuration could not be read: ${error.message}`);
   }
 
-  if (configuration.setupRequired === true) {\n    throw new Error("PHASESHIFT has completed its clean update and needs its managed analysis environment reinstalled. Open Tools > Set up / repair AI & track analysis.");\n  }\n\n  const configuredDataDirectory = String(configuration.dataDirectory || "");
-  if (!configuredDataDirectory || !path.isAbsolute(configuredDataDirectory)) {
+  if (configuration.setupRequired === true) {
+    throw new Error("PHASESHIFT has completed its clean update and needs its managed analysis environment reinstalled. Open Tools > Set up / repair AI & track analysis.");
+  }
+
+  const configuredDataDirectory = String(configuration.dataDirectory || "");
+  const isWindowsRootRelative = /^[\\/](?![\\/])/.test(configuredDataDirectory);
+  if (!configuredDataDirectory || !path.isAbsolute(configuredDataDirectory) || isWindowsRootRelative) {
     throw new Error("PHASESHIFT has a saved storage configuration that is invalid. Run storage setup again; the app will not use C: as a substitute.");
   }
   if (!fs.existsSync(configuredDataDirectory) || !fs.statSync(configuredDataDirectory).isDirectory()) {
