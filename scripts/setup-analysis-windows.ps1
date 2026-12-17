@@ -40,8 +40,9 @@ try {
     $UvCache = Join-Path $CacheRoot "uv"
     $ModelRoot = Join-Path $RuntimeRoot "models"
     $TempRoot = Join-Path $RuntimeRoot "temp"
+    $DataRoot = "B:\\PHASESHIFT-DATA\\library-data"
 
-    foreach ($directory in @($EnvironmentPath, $ToolsRoot, $CacheRoot, $PipCache, $UvCache, $ModelRoot, $TempRoot)) {
+    foreach ($directory in @($EnvironmentPath, $ToolsRoot, $CacheRoot, $PipCache, $UvCache, $ModelRoot, $TempRoot, $DataRoot)) {
         New-Item -ItemType Directory -Force -Path $directory | Out-Null
     }
 
@@ -124,6 +125,7 @@ try {
         modelDirectory = $ModelRoot
         cacheDirectory = $CacheRoot
         tempDirectory = $TempRoot
+        dataDirectory = $DataRoot
         preparedAt = (Get-Date).ToUniversalTime().ToString("o")
     } | ConvertTo-Json -Depth 4
 
