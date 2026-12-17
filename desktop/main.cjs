@@ -67,7 +67,7 @@ async function readAnalysisRuntimeEnvironment() {
   const configurationPath = path.join(app.getPath("userData"), "analysis-runtime.json");
   let configuration;
   try {
-    const configurationText = (await fsp.readFile(configurationPath, "utf8")).replace(/^\\uFEFF/, "");
+    const configurationText = (await fsp.readFile(configurationPath, "utf8")).replace(/^\uFEFF/, "");
     configuration = JSON.parse(configurationText);
   } catch (error) {
     if (error.code === "ENOENT") return {};
