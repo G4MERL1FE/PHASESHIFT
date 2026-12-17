@@ -108,7 +108,8 @@ async function readAnalysisRuntimeEnvironment() {
     }
     return runtimeEnvironment;
   } catch (error) {
-    if (error.code !== "ENOENT") console.warn("Could not read the PHASESHIFT analysis runtime configuration:", error.message);
+    if (error.code === "ENOENT") return {};
+    throw new Error(`The PHASESHIFT runtime configuration could not be read. Refusing to switch to another data location: ${error.message}`);
   }
   return {};
 }
