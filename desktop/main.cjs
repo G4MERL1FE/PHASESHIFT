@@ -76,7 +76,7 @@ async function readAnalysisRuntimeEnvironment() {
     const tempDirectory = String(configuration.tempDirectory || "");
     const runtimeEnvironment = {};
     const dataDirectory = String(configuration.dataDirectory || "");
-    if (dataDirectory && path.isAbsolute(dataDirectory) && fs.existsSync(path.dirname(dataDirectory))) {
+    if (dataDirectory && path.isAbsolute(dataDirectory)) {
       runtimeEnvironment.PHASESHIFT_DATA_DIR = dataDirectory;
       runtimeEnvironment.PULSEGRID_DATA_DIR = dataDirectory;
     }
