@@ -74,21 +74,22 @@ async function readAnalysisRuntimeEnvironment() {
     const modelDirectory = String(configuration.modelDirectory || "");
     const cacheDirectory = String(configuration.cacheDirectory || "");
     const tempDirectory = String(configuration.tempDirectory || "");
+    const runtimeEnvironment = {};
+    const dataDirectory = String(configuration.dataDirectory || "");
+    if (dataDirectory && path.isAbsolute(dataDirectory) && fs.existsSync(path.dirname(dataDirectory))) {
+      runtimeEnvironment.PHASESHIFT_DATA_DIR = dataDirectory;
+      runtimeEnvironment.PULSEGRID_DATA_DIR = dataDirectory;
+    }
     if (pythonExecutable && fs.existsSync(pythonExecutable)) {
       const currentPath = process.env.PATH || "";
       const pathEntries = ffmpegDirectory && fs.existsSync(ffmpegDirectory)
         ? [ffmpegDirectory, currentPath]
         : [currentPath];
-      const runtimeEnvironment = {
+      Object.assign(runtimeEnvironment, {
         PULSEGRID_PYTHON: pythonExecutable,
         PHASESHIFT_AI_PYTHON: String(configuration.aiPython || pythonExecutable),
         PATH: pathEntries.filter(Boolean).join(path.delimiter),
-      };
-      const dataDirectory = String(configuration.dataDirectory || "");
-      if (dataDirectory && path.isAbsolute(dataDirectory) && fs.existsSync(path.dirname(dataDirectory))) {
-        runtimeEnvironment.PHASESHIFT_DATA_DIR = dataDirectory;
-        runtimeEnvironment.PULSEGRID_DATA_DIR = dataDirectory;
-      }
+      });
       if (aiHome && fs.existsSync(aiHome)) runtimeEnvironment.PHASESHIFT_AI_HOME = aiHome;
       if (modelDirectory && fs.existsSync(modelDirectory)) {
         runtimeEnvironment.PHASESHIFT_MODELS_DIR = modelDirectory;
@@ -104,8 +105,8 @@ async function readAnalysisRuntimeEnvironment() {
         runtimeEnvironment.TEMP = tempDirectory;
         runtimeEnvironment.TMP = tempDirectory;
       }
-      return runtimeEnvironment;
     }
+    return runtimeEnvironment;
   } catch (error) {
     if (error.code !== "ENOENT") console.warn("Could not read the PHASESHIFT analysis runtime configuration:", error.message);
   }
