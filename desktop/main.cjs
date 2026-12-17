@@ -70,16 +70,36 @@ async function readAnalysisRuntimeEnvironment() {
     const configuration = JSON.parse(configurationText);
     const pythonExecutable = String(configuration.pythonExecutable || "");
     const ffmpegDirectory = String(configuration.ffmpegDirectory || "");
+    const aiHome = String(configuration.aiHome || "");
+    const modelDirectory = String(configuration.modelDirectory || "");
+    const cacheDirectory = String(configuration.cacheDirectory || "");
+    const tempDirectory = String(configuration.tempDirectory || "");
     if (pythonExecutable && fs.existsSync(pythonExecutable)) {
       const currentPath = process.env.PATH || "";
       const pathEntries = ffmpegDirectory && fs.existsSync(ffmpegDirectory)
         ? [ffmpegDirectory, currentPath]
         : [currentPath];
-      return {
+      const runtimeEnvironment = {
         PULSEGRID_PYTHON: pythonExecutable,
         PHASESHIFT_AI_PYTHON: String(configuration.aiPython || pythonExecutable),
         PATH: pathEntries.filter(Boolean).join(path.delimiter),
       };
+      if (aiHome && fs.existsSync(aiHome)) runtimeEnvironment.PHASESHIFT_AI_HOME = aiHome;
+      if (modelDirectory && fs.existsSync(modelDirectory)) {
+        runtimeEnvironment.PHASESHIFT_MODELS_DIR = modelDirectory;
+        runtimeEnvironment.HF_HOME = path.join(aiHome, "cache", "huggingface");
+        runtimeEnvironment.TORCH_HOME = path.join(aiHome, "cache", "torch");
+      }
+      if (cacheDirectory && fs.existsSync(cacheDirectory)) {
+        runtimeEnvironment.XDG_CACHE_HOME = cacheDirectory;
+        runtimeEnvironment.PIP_CACHE_DIR = path.join(cacheDirectory, "pip");
+        runtimeEnvironment.UV_CACHE_DIR = path.join(cacheDirectory, "uv");
+      }
+      if (tempDirectory && fs.existsSync(tempDirectory)) {
+        runtimeEnvironment.TEMP = tempDirectory;
+        runtimeEnvironment.TMP = tempDirectory;
+      }
+      return runtimeEnvironment;
     }
   } catch (error) {
     if (error.code !== "ENOENT") console.warn("Could not read the PHASESHIFT analysis runtime configuration:", error.message);
@@ -148,6 +168,7 @@ function launchAnalysisSetup() {
     "-AppDataPath", app.getPath("userData"),
     "-PulseGridRoot", pulseGridRoot(),
     "-AiRoot", aiRoot,
+    "-RuntimeRoot", "B:\\PHASESHIFT-AI",
   ];
 
   sendSetupEvent("phaseshift:setup-status", {
