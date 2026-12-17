@@ -34,7 +34,7 @@ git submodule update --init --recursive
 2. Start PHASESHIFT from the Start menu or desktop shortcut.
 3. Use **ADD TRACKS** in the top bar, **File → Add tracks…**, or **ADD FOLDER** in the library browser to import audio into the local library.
 4. Each deck has its own **EJECT** control. Eject stops playback and unloads the track from that deck only; it does not delete the audio from your library. To remove a track from the library, use the separate remove action in the library browser.
-5. To enable BPM/key/structure analysis and Set Creation, open **Tools → Set up track analysis**. This prepares a private Python 3.12 environment under B:\\PHASESHIFT-AI and configures managed library and analysis data under B:\\PHASESHIFT-DATA. It requires Python 3.12 and FFmpeg on PATH, plus an internet connection for the first dependency download.
+5. To enable BPM/key/structure analysis and Set Creation, open **Tools → Set up track analysis**. Choose a drive or folder when prompted. PHASESHIFT creates a dedicated `PHASESHIFT` folder there and stores the managed library, Python 3.12 environment, AI service, dependencies, models, caches and temporary analysis files inside it. It requires Python 3.12 and FFmpeg on PATH, plus an internet connection for the first dependency download.
 6. When setup completes, close and restart PHASESHIFT.
 
 Manual decks, mixing, local playback and the persistent library do not require the Python analysis environment or a GPU. If analysis setup is not completed, the app reports that analysis is unavailable rather than generating fake BPM or cue data.
@@ -75,9 +75,9 @@ The interface provides three ways to add music:
 - **ADD FOLDER** imports supported audio files from a selected folder.
 - Dragging audio files onto the app uses the existing PulseGrid import flow.
 
-Imported files are copied into PHASESHIFT's managed local library under B:\\PHASESHIFT-DATA\\library-data after the B: analysis setup has completed. A SHA-256 hash is used to identify duplicate audio files. Re-adding identical audio is skipped instead of creating duplicate library entries.
+Imported files are copied into PHASESHIFT's managed local library under the `PHASESHIFT/library-data` folder on the drive selected during setup. A SHA-256 hash is used to identify duplicate audio files. Re-adding identical audio is skipped instead of creating duplicate library entries.
 
-The library index, managed audio copies, analysis results, waveform peaks, ratings, tags, hot cues, memory cues and user crates are stored under B:\\PHASESHIFT-DATA\\library-data. A small runtime pointer remains in Electron app data on C:. They do not depend on the browser's local-storage origin or the temporary localhost port, so they survive normal app restarts. Track metadata and crate membership are saved through the local authenticated library API.
+The library index, managed audio copies, analysis results, waveform peaks, ratings, tags, hot cues, memory cues and user crates are stored under the selected drive's `PHASESHIFT/library-data` folder. A small runtime pointer remains in Electron app data on C:. If the selected drive is unavailable, PHASESHIFT refuses to start the library service rather than silently switching to C:. They do not depend on the browser's local-storage origin or the temporary localhost port, so they survive normal app restarts. Track metadata and crate membership are saved through the local authenticated library API.
 
 Each track row has a remove control. Removing a track:
 - removes PHASESHIFT's managed copy and its saved analysis;
@@ -92,7 +92,7 @@ The existing PulseGrid Set Creation workflow continues to use the same library e
 
 ## Current limitations
 
-- The installer includes the Electron shell, PulseGrid frontend/service source and a setup script for the optional Python analysis environment. Python packages are downloaded to the user's PHASESHIFT app-data folder on first setup; FFmpeg remains a separate prerequisite.
+- The installer includes the Electron shell, PulseGrid frontend/service source and a setup script for the optional Python analysis environment. Python packages, models, caches and temporary analysis files are configured under the user-selected PHASESHIFT data folder; FFmpeg remains a separate prerequisite.
 - Manual playback, the mixer and persistent import/remove do not require a GPU.
 - AI features are not connected in this first desktop shell. The separate PHASESHIFT-AI service will be connected through `API-CONTRACT.md`.
 - Model download, model activation and rollback are part of the future model-manager milestone.
