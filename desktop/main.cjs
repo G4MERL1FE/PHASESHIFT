@@ -295,48 +295,6 @@ async function startAiService(dataDirectory, analysisEnvironment) {
 }
 
 
-async function measureDirectory(root) {
-  let files = 0;
-  let bytes = 0;
-  async function visit(directory) {
-    for (const entry of await fsp.readdir(directory, { withFileTypes: true })) {
-      const fullPath = path.join(directory, entry.name);
-      if (entry.isDirectory()) await visit(fullPath);
-      else if (entry.isFile()) {
-        const info = await fsp.stat(fullPath);
-        files += 1;
-        bytes += info.size;
-      }
-    }
-  }
-  await visit(root);
-  return { files, bytes };
-}
-
-async function prepareDataDirectory(legacyDirectory, targetDirectory) {
-  await fsp.mkdir(targetDirectory, { recursive: true });
-  if (path.resolve(legacyDirectory).toLowerCase() === path.resolve(targetDirectory).toLowerCase()) return;
-  const existing = await fsp.readdir(targetDirectory);
-  const legacyExists = fs.existsSync(legacyDirectory);
-  if (!legacyExists || existing.length) return;
-
-  const stagingDirectory = `${targetDirectory}.migration-${process.pid}`;
-  await fsp.rm(stagingDirectory, { recursive: true, force: true });
-  console.log(`Migrating PHASESHIFT library data from ${legacyDirectory} to ${targetDirectory}`);
-  await fsp.cp(legacyDirectory, stagingDirectory, { recursive: true, errorOnExist: true, force: false });
-  const [sourceMeasure, copiedMeasure] = await Promise.all([
-    measureDirectory(legacyDirectory),
-    measureDirectory(stagingDirectory),
-  ]);
-  if (sourceMeasure.files !== copiedMeasure.files || sourceMeasure.bytes !== copiedMeasure.bytes) {
-    await fsp.rm(stagingDirectory, { recursive: true, force: true });
-    throw new Error("PHASESHIFT data migration verification failed. Original library data has been preserved.");
-  }
-  await fsp.rmdir(targetDirectory);
-  await fsp.rename(stagingDirectory, targetDirectory);
-  console.log(`PHASESHIFT library data migrated and verified (${copiedMeasure.files} files, ${copiedMeasure.bytes} bytes). Original C: data was retained.`);
-}
-
 async function startLocalService() {
   const root = pulseGridRoot();
   const serverPath = path.join(root, "digital-mixer", "server.mjs");
@@ -344,7 +302,6 @@ async function startLocalService() {
   const analysisEnvironment = await readAnalysisRuntimeEnvironment();
   const legacyDataDirectory = path.join(app.getPath("userData"), "library-data");
   const dataDirectory = analysisEnvironment.PHASESHIFT_DATA_DIR || legacyDataDirectory;
-  await prepareDataDirectory(legacyDataDirectory, dataDirectory);
   await startAiService(dataDirectory, analysisEnvironment);
 
   localService = utilityProcess.fork(serverPath, [], {
