@@ -40,7 +40,7 @@ try {
     $UvCache = Join-Path $CacheRoot "uv"
     $ModelRoot = Join-Path $RuntimeRoot "models"
     $TempRoot = Join-Path $RuntimeRoot "temp"
-    $DataRoot = "B:\\PHASESHIFT-DATA\\library-data"
+    $DataRoot = Join-Path "B:\\" "PHASESHIFT-DATA\\library-data"
 
     foreach ($directory in @($EnvironmentPath, $ToolsRoot, $CacheRoot, $PipCache, $UvCache, $ModelRoot, $TempRoot, $DataRoot)) {
         New-Item -ItemType Directory -Force -Path $directory | Out-Null
