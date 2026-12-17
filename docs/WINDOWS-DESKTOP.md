@@ -100,8 +100,8 @@ The existing PulseGrid Set Creation workflow continues to use the same library e
 
 ## Data location and backups
 
-The desktop app stores its managed library and analysis data in the drive/folder selected during analysis setup, beneath `PHASESHIFT-DATA/library-data`. The small location pointer remains in Electron app data on C:.
+The desktop app stores all PHASESHIFT-managed data in the drive/folder selected during setup, beneath a dedicated `PHASESHIFT` directory. This includes the library, AI runtime, dependencies, models, caches and temporary analysis files. The small location pointer remains in Electron app data on C:.
 
-That folder contains PHASESHIFT-managed audio copies, the library index, saved analysis data and persistent library metadata/crates. The optional Python environment is stored separately beneath the same PHASESHIFT app-data directory in `analysis-runtime`.
+The selected `PHASESHIFT` directory contains the managed library and the complete analysis runtime. Keep that directory intact when backing up or moving PHASESHIFT's data.
 
-Back up the selected `PHASESHIFT-DATA/library-data` folder as well as the PHASESHIFT app-data folder before reinstalling Windows or migrating to another PC. User-selected source files elsewhere on the PC are not touched.
+Back up the selected `PHASESHIFT` folder as well as the small PHASESHIFT app-data configuration folder before reinstalling Windows or migrating to another PC. User-selected source files elsewhere on the PC are not touched.
