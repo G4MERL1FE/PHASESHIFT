@@ -24,7 +24,7 @@ function Write-Failure {
 
 try {
     Write-Host "PHASESHIFT - Track Analysis Setup" -ForegroundColor Cyan
-    Write-Host "The AI runtime, dependencies, caches and model storage will be installed on B:."
+    Write-Host "Choose where PHASESHIFT stores its managed music library and analysis data."
     Write-Host ""
 
     if (-not (Test-Path "B:\")) {
@@ -40,7 +40,20 @@ try {
     $UvCache = Join-Path $CacheRoot "uv"
     $ModelRoot = Join-Path $RuntimeRoot "models"
     $TempRoot = Join-Path $RuntimeRoot "temp"
-    $DataRoot = Join-Path "B:\\" "PHASESHIFT-DATA\\library-data"
+    Add-Type -AssemblyName System.Windows.Forms
+    $DrivePicker = New-Object System.Windows.Forms.FolderBrowserDialog
+    $DrivePicker.Description = "Choose the drive or folder for PHASESHIFT data. PHASESHIFT will create PHASESHIFT-DATA\library-data inside it."
+    $DrivePicker.ShowNewFolderButton = $true
+    $DrivePicker.RootFolder = [System.Environment+SpecialFolder]::MyComputer
+    if ($DrivePicker.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK -or -not $DrivePicker.SelectedPath) {
+        throw "Data location selection was cancelled. No library data was moved."
+    }
+    $SelectedDataRoot = $DrivePicker.SelectedPath
+    if (-not [System.IO.Path]::IsPathRooted($SelectedDataRoot)) {
+        throw "The selected data location is not an absolute path."
+    }
+    $DataRoot = Join-Path $SelectedDataRoot "PHASESHIFT-DATA\library-data"
+    Write-Host "Selected library and analysis data location: $DataRoot" -ForegroundColor Cyan
 
     foreach ($directory in @($EnvironmentPath, $ToolsRoot, $CacheRoot, $PipCache, $UvCache, $ModelRoot, $TempRoot, $DataRoot)) {
         New-Item -ItemType Directory -Force -Path $directory | Out-Null
