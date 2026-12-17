@@ -1,14 +1,7 @@
 param(
-    [Parameter(Mandatory = $true)]
-    [string]$AppDataPath,
-
-    [Parameter(Mandatory = $true)]
-    [string]$PulseGridRoot,
-
-    [Parameter(Mandatory = $true)]
-    [string]$AiRoot,
-
-    [string]$RuntimeRoot = "B:\PHASESHIFT-AI"
+    [Parameter(Mandatory = $true)][string]$AppDataPath,
+    [Parameter(Mandatory = $true)][string]$PulseGridRoot,
+    [Parameter(Mandatory = $true)][string]$AiRoot
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,21 +11,41 @@ function Write-Failure {
     Write-Host ""
     Write-Host "Track analysis setup could not finish." -ForegroundColor Red
     Write-Host $Message -ForegroundColor Yellow
-    Write-Host ""
-    Write-Host "The PHASESHIFT mixer and music library will still work. You can run this setup again from Tools > Set up track analysis."
+    Write-Host "No existing music source files are changed by this setup."
 }
 
 try {
     Write-Host "PHASESHIFT - Track Analysis Setup" -ForegroundColor Cyan
-    Write-Host "Choose where PHASESHIFT stores its managed music library and analysis data."
-    Write-Host ""
-
-    if (-not (Test-Path "B:\")) {
-        throw "Drive B: is not available. Connect or mount the B: drive, then run setup again."
+    Write-Host "Choose the drive or folder that will contain ALL PHASESHIFT-managed data."
+    Add-Type -AssemblyName System.Windows.Forms
+    $Picker = New-Object System.Windows.Forms.FolderBrowserDialog
+    $Picker.Description = "Choose a storage drive/folder. PHASESHIFT will create its own PHASESHIFT folder inside it."
+    $Picker.ShowNewFolderButton = $true
+    $Picker.RootFolder = [System.Environment+SpecialFolder]::MyComputer
+    if ($Picker.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK -or -not $Picker.SelectedPath) {
+        Write-Host "Setup cancelled. No files or settings were changed." -ForegroundColor Yellow
+        exit 2
     }
-    New-Item -ItemType Directory -Force -Path $RuntimeRoot | Out-Null
-    $RuntimeRoot = (Resolve-Path $RuntimeRoot).Path
 
+    $SelectedRoot = [System.IO.Path]::GetFullPath($Picker.SelectedPath)
+    if (-not [System.IO.Path]::IsPathRooted($SelectedRoot)) { throw "The selected location must be an absolute path." }
+    if (-not (Test-Path -LiteralPath $SelectedRoot -PathType Container)) { throw "The selected storage location is unavailable." }
+
+    $Drive = [System.IO.Path]::GetPathRoot($SelectedRoot)
+    $Volume = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($Drive.TrimEnd('\'))'"
+    if (-not $Volume) { throw "Could not verify free space on the selected drive." }
+    $RequiredBytes = 10GB
+    if ($Volume.FreeSpace -lt $RequiredBytes) {
+        throw ("The selected drive has less than 10 GB free. At least 10 GB is required; available: {0:N1} GB." -f ($Volume.FreeSpace / 1GB))
+    }
+
+    $Probe = Join-Path $SelectedRoot (".phaseshift-write-test-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $Probe -ErrorAction Stop | Out-Null
+    Remove-Item -LiteralPath $Probe -Force
+
+    $ManagedRoot = Join-Path $SelectedRoot "PHASESHIFT"
+    $RuntimeRoot = Join-Path $ManagedRoot "AI"
+    $DataRoot = Join-Path $ManagedRoot "library-data"
     $EnvironmentPath = Join-Path $RuntimeRoot "environment"
     $ToolsRoot = Join-Path $RuntimeRoot "tools"
     $CacheRoot = Join-Path $RuntimeRoot "cache"
@@ -40,97 +53,56 @@ try {
     $UvCache = Join-Path $CacheRoot "uv"
     $ModelRoot = Join-Path $RuntimeRoot "models"
     $TempRoot = Join-Path $RuntimeRoot "temp"
-    Add-Type -AssemblyName System.Windows.Forms
-    $DrivePicker = New-Object System.Windows.Forms.FolderBrowserDialog
-    $DrivePicker.Description = "Choose the drive or folder for PHASESHIFT data. PHASESHIFT will create PHASESHIFT-DATA\library-data inside it."
-    $DrivePicker.ShowNewFolderButton = $true
-    $DrivePicker.RootFolder = [System.Environment+SpecialFolder]::MyComputer
-    if ($DrivePicker.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK -or -not $DrivePicker.SelectedPath) {
-        throw "Data location selection was cancelled. No library data was moved."
-    }
-    $SelectedDataRoot = $DrivePicker.SelectedPath
-    if (-not [System.IO.Path]::IsPathRooted($SelectedDataRoot)) {
-        throw "The selected data location is not an absolute path."
-    }
-    $DataRoot = Join-Path $SelectedDataRoot "PHASESHIFT-DATA\library-data"
-    Write-Host "Selected library and analysis data location: $DataRoot" -ForegroundColor Cyan
 
     foreach ($directory in @($EnvironmentPath, $ToolsRoot, $CacheRoot, $PipCache, $UvCache, $ModelRoot, $TempRoot, $DataRoot)) {
         New-Item -ItemType Directory -Force -Path $directory | Out-Null
     }
 
-    # Keep package downloads and temporary extraction off the Windows drive.
     $env:PIP_CACHE_DIR = $PipCache
     $env:UV_CACHE_DIR = $UvCache
+    $env:XDG_CACHE_HOME = $CacheRoot
     $env:TEMP = $TempRoot
     $env:TMP = $TempRoot
 
-    if (-not (Test-Path (Join-Path $PulseGridRoot "pyproject.toml"))) {
-        throw "The PulseGrid analysis project was not found at: $PulseGridRoot"
-    }
-    if (-not (Test-Path (Join-Path $PulseGridRoot "uv.lock"))) {
-        throw "The locked dependency file (uv.lock) is missing from the PulseGrid project."
-    }
-    if (-not (Test-Path (Join-Path $AiRoot "pyproject.toml"))) {
-        throw "The PHASESHIFT-AI service source was not found at: $AiRoot"
-    }
+    if (-not (Test-Path (Join-Path $PulseGridRoot "pyproject.toml"))) { throw "PulseGrid analysis project not found: $PulseGridRoot" }
+    if (-not (Test-Path (Join-Path $PulseGridRoot "uv.lock"))) { throw "PulseGrid uv.lock is missing." }
+    if (-not (Test-Path (Join-Path $AiRoot "pyproject.toml"))) { throw "PHASESHIFT-AI source not found: $AiRoot" }
 
-    $PythonCommand = Get-Command py -ErrorAction SilentlyContinue
-    if (-not $PythonCommand) {
-        throw "Python Launcher was not found. Install Python 3.12 from python.org and enable the Python Launcher option, then run setup again."
+    if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
+        throw "Python Launcher was not found. Install Python 3.12 and enable the Python Launcher option."
     }
-
     $PythonExecutable = (& py -3.12 -c "import sys; print(sys.executable)" 2>$null | Select-Object -Last 1).Trim()
     if ($LASTEXITCODE -ne 0 -or -not $PythonExecutable -or -not (Test-Path $PythonExecutable)) {
-        throw "Python 3.12 was not found. Install Python 3.12, then run setup again."
+        throw "Python 3.12 was not found. Install Python 3.12 and run setup again."
     }
-    Write-Host "Using Python: $PythonExecutable" -ForegroundColor DarkGray
-    Write-Host "Using AI runtime folder: $RuntimeRoot" -ForegroundColor DarkGray
 
     $UvExecutable = Join-Path $ToolsRoot "Scripts\uv.exe"
     if (-not (Test-Path $UvExecutable)) {
-        Write-Host "Installing uv into the B: tools folder..." -ForegroundColor Cyan
-        & py -3.12 -m pip install --disable-pip-version-check --no-warn-script-location --prefix $ToolsRoot uv
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $UvExecutable)) {
-            throw "Could not install uv into $ToolsRoot. Check available space on B: and your internet connection."
-        }
+        Write-Host "Installing uv on the selected drive..." -ForegroundColor Cyan
+        & py -3.12 -m pip install --disable-pip-version-check --no-warn-script-location --cache-dir $PipCache --prefix $ToolsRoot uv
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $UvExecutable)) { throw "Could not install uv on the selected drive." }
     }
 
     $FfmpegCommand = Get-Command ffmpeg -ErrorAction SilentlyContinue
-    if (-not $FfmpegCommand) {
-        throw "FFmpeg was not found on PATH. Install FFmpeg, add the folder containing ffmpeg.exe to PATH, reopen PHASESHIFT and run this setup again."
-    }
-    $FfmpegExecutable = $FfmpegCommand.Source
-    $FfmpegDirectory = Split-Path -Parent $FfmpegExecutable
-    Write-Host "Using FFmpeg: $FfmpegExecutable" -ForegroundColor DarkGray
+    if (-not $FfmpegCommand) { throw "FFmpeg was not found on PATH. Install FFmpeg, then reopen PHASESHIFT." }
+    $FfmpegDirectory = Split-Path -Parent $FfmpegCommand.Source
 
     $env:UV_PROJECT_ENVIRONMENT = $EnvironmentPath
-
-    Write-Host ""
-    Write-Host "Installing locked PulseGrid analysis dependencies on B:. This may take several minutes..." -ForegroundColor Cyan
+    Write-Host "Installing analysis dependencies on $SelectedRoot. This may take several minutes..." -ForegroundColor Cyan
     & $UvExecutable sync --project $PulseGridRoot --frozen --no-dev --python $PythonExecutable
-    if ($LASTEXITCODE -ne 0) {
-        throw "Dependency installation failed. The current music library was not changed."
-    }
+    if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed." }
 
     $EnvironmentPython = Join-Path $EnvironmentPath "Scripts\python.exe"
-    if (-not (Test-Path $EnvironmentPython)) {
-        throw "The analysis environment was created, but its Python executable is missing."
-    }
-
-    Write-Host "Installing the separate PHASESHIFT-AI service..." -ForegroundColor Cyan
+    if (-not (Test-Path $EnvironmentPython)) { throw "The analysis environment Python executable is missing." }
     & $UvExecutable pip install --python $EnvironmentPython $AiRoot
-    if ($LASTEXITCODE -ne 0) {
-        throw "PHASESHIFT-AI could not be installed in the local analysis environment."
-    }
+    if ($LASTEXITCODE -ne 0) { throw "PHASESHIFT-AI could not be installed." }
 
-    Write-Host "Checking the installed analysis libraries and AI service..." -ForegroundColor Cyan
     & $EnvironmentPython -c "import librosa, numpy, pedalboard, pydub, pyloudnorm, scipy, soundfile, yaml, phaseshift_ai; print('Analysis libraries and PHASESHIFT-AI ready')"
-    if ($LASTEXITCODE -ne 0) {
-        throw "The analysis libraries or PHASESHIFT-AI failed their import check."
-    }
+    if ($LASTEXITCODE -ne 0) { throw "The analysis libraries failed their import check." }
 
     $Configuration = @{
+        storageRoot = $SelectedRoot
+        managedRoot = $ManagedRoot
         pythonExecutable = $EnvironmentPython
         aiPython = $EnvironmentPython
         ffmpegDirectory = $FfmpegDirectory
@@ -142,22 +114,19 @@ try {
         preparedAt = (Get-Date).ToUniversalTime().ToString("o")
     } | ConvertTo-Json -Depth 4
 
-    # Keep only the small runtime pointer in Electron userData on C:.
     New-Item -ItemType Directory -Force -Path $AppDataPath | Out-Null
     $ConfigurationPath = Join-Path $AppDataPath "analysis-runtime.json"
     $TemporaryPath = "$ConfigurationPath.tmp"
     Set-Content -Path $TemporaryPath -Value $Configuration -Encoding UTF8
     Move-Item -Path $TemporaryPath -Destination $ConfigurationPath -Force
 
-    Write-Host ""
-    Write-Host "Track analysis setup completed successfully." -ForegroundColor Green
-    Write-Host "AI environment, dependencies, caches and model folder: $RuntimeRoot"
-    Write-Host "Restart PHASESHIFT. BPM, key, structure analysis and set creation will then be available."
+    Write-Host "Setup completed. All PHASESHIFT-managed data is under: $ManagedRoot" -ForegroundColor Green
+    Write-Host "Restart PHASESHIFT to enable analysis."
 }
 catch {
     Write-Failure $_.Exception.Message
+    exit 1
 }
 finally {
-    Write-Host ""
     if ($env:PHASESHIFT_SETUP_GUI -ne "1") { Read-Host "Press Enter to close this window" }
 }
