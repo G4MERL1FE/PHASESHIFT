@@ -1,6 +1,12 @@
 $ErrorActionPreference = "Stop"
 
-$InstallerPath = Join-Path (Get-Location) "release\PHASESHIFT Setup 0.1.0.exe"
+$Package = Get-Content (Join-Path (Get-Location) "package.json") -Raw | ConvertFrom-Json
+$Version = [string]$Package.version
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    throw "The PHASESHIFT package version is missing from package.json."
+}
+
+$InstallerPath = Join-Path (Get-Location) "release\PHASESHIFT Setup $Version.exe"
 $InstallDirectory = Join-Path $env:RUNNER_TEMP "PHASESHIFT-CI-$PID"
 
 if (-not (Test-Path $InstallerPath)) {
@@ -8,7 +14,7 @@ if (-not (Test-Path $InstallerPath)) {
 }
 
 try {
-    Write-Host "Installing PHASESHIFT into the isolated CI test folder..." -ForegroundColor Cyan
+    Write-Host "Installing PHASESHIFT $Version into the isolated CI test folder..." -ForegroundColor Cyan
     $InstallerProcess = Start-Process -FilePath $InstallerPath -ArgumentList @("/S", "/D=$InstallDirectory") -PassThru -Wait
     if ($InstallerProcess.ExitCode -ne 0) {
         throw "The NSIS installer exited with code $($InstallerProcess.ExitCode)."
