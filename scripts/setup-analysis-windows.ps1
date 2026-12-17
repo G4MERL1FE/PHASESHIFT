@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$AppDataPath,
     [Parameter(Mandatory = $true)][string]$PulseGridRoot,
-    [Parameter(Mandatory = $true)][string]$AiRoot
+    [Parameter(Mandatory = $true)][string]$AiRoot,
+    [Parameter(Mandatory = $true)][string]$AppVersion
 )
 
 $ErrorActionPreference = "Stop"
@@ -22,6 +23,13 @@ try {
     $Picker.Description = "Choose a storage drive/folder. PHASESHIFT will create its own PHASESHIFT folder inside it."
     $Picker.ShowNewFolderButton = $true
     $Picker.RootFolder = [System.Environment+SpecialFolder]::MyComputer
+    $ExistingConfigurationPath = Join-Path $AppDataPath "analysis-runtime.json"
+    if (Test-Path -LiteralPath $ExistingConfigurationPath -PathType Leaf) {
+        try {
+            $ExistingConfiguration = Get-Content -LiteralPath $ExistingConfigurationPath -Raw | ConvertFrom-Json
+            if ($ExistingConfiguration.storageRoot -and (Test-Path -LiteralPath $ExistingConfiguration.storageRoot -PathType Container)) { $Picker.SelectedPath = [string]$ExistingConfiguration.storageRoot }
+        } catch { Write-Host "Previous storage preference could not be read; please select the intended location." -ForegroundColor Yellow }
+    }
     if ($Picker.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK -or -not $Picker.SelectedPath) {
         Write-Host "Setup cancelled. No files or settings were changed." -ForegroundColor Yellow
         exit 2
@@ -102,6 +110,8 @@ try {
 
     $Configuration = @{
         storageRoot = $SelectedRoot
+        appVersion = $AppVersion
+        setupRequired = $false
         managedRoot = $ManagedRoot
         pythonExecutable = $EnvironmentPython
         aiPython = $EnvironmentPython
