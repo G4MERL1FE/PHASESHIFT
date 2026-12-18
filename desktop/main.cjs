@@ -67,12 +67,12 @@ async function prepareCleanUpdate() {
   const configurationPath = path.join(app.getPath("userData"), "analysis-runtime.json");
   let configuration;
   try {
-    configuration = JSON.parse((await fsp.readFile(configurationPath, "utf8")).replace(/^\\uFEFF/, ""));
+    configuration = JSON.parse((await fsp.readFile(configurationPath, "utf8")).replace(/^\uFEFF/, ""));
   } catch (error) {
     if (error.code === "ENOENT") return;
     throw new Error(`Cannot safely read PHASESHIFT storage settings: ${error.message}`);
   }
-  if (configuration.appVersion === app.getVersion() && configuration.setupRequired !== true) return;
+  if (configuration.appVersion === app.getVersion() && configuration.cleanupComplete === true) return;
   const storageRoot = String(configuration.storageRoot || "");
   const managedRoot = String(configuration.managedRoot || "");
   if (!storageRoot || !path.isAbsolute(storageRoot)) throw new Error("Update cleanup refused: saved storage location is invalid. No data was deleted.");
@@ -84,11 +84,16 @@ async function prepareCleanUpdate() {
   try {
     const managedStat = await fsp.lstat(expectedManagedRoot);
     if (managedStat.isSymbolicLink() || !managedStat.isDirectory()) throw new Error("Update cleanup refused: managed folder is a link or not a normal directory.");
+    const ownershipMarker = path.join(expectedManagedRoot, ".phaseshift-managed-root");
+    const markerStat = await fsp.lstat(ownershipMarker);
+    if (!markerStat.isFile() || markerStat.isSymbolicLink()) throw new Error("Update cleanup refused: PHASESHIFT ownership marker is missing or invalid. No files were deleted.");
+    const markerContents = await fsp.readFile(ownershipMarker, "utf8");
+    if (markerContents !== "PHASESHIFT managed data root v1\\n") throw new Error("Update cleanup refused: PHASESHIFT ownership marker is not valid. No files were deleted.");
     await fsp.rm(expectedManagedRoot, { recursive: true, force: false, maxRetries: 2, retryDelay: 200 });
   } catch (error) {
     if (error.code !== "ENOENT") throw new Error(`Could not safely clean previous managed folder: ${error.message}`);
   }
-  const pointer = { storageRoot: path.resolve(storageRoot), managedRoot: expectedManagedRoot, appVersion: app.getVersion(), setupRequired: true, updatedAt: new Date().toISOString() };
+  const pointer = { storageRoot: path.resolve(storageRoot), managedRoot: expectedManagedRoot, appVersion: app.getVersion(), setupRequired: true, cleanupComplete: true, updatedAt: new Date().toISOString() };
   await fsp.mkdir(path.dirname(configurationPath), { recursive: true });
   const tempPath = `${configurationPath}.tmp`;
   await fsp.writeFile(tempPath, JSON.stringify(pointer, null, 2), "utf8");
