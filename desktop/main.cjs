@@ -63,48 +63,169 @@ function waitForServiceReady(child, timeoutMs = 25000) {
   });
 }
 
+async function prepareCleanUpdate() {
+  const configurationPath = path.join(app.getPath("userData"), "analysis-runtime.json");
+  let configuration;
+  try {
+    configuration = JSON.parse((await fsp.readFile(configurationPath, "utf8")).replace(/^\uFEFF/, ""));
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw new Error(`Cannot safely read PHASESHIFT storage settings: ${error.message}`);
+  }
+  if (configuration.appVersion === app.getVersion() && configuration.cleanupComplete === true) return;
+  // Older 0.1 installations used Electron userData/library-data and have no managed-root metadata.
+  // Leave them untouched and allow the desktop app to continue in legacy mode until setup migrates them.
+  if (!configuration.storageRoot && !configuration.managedRoot) return;
+  const storageRoot = String(configuration.storageRoot || "");
+  const managedRoot = String(configuration.managedRoot || "");
+  if (!storageRoot || !path.isAbsolute(storageRoot)) throw new Error("Update cleanup refused: saved storage location is invalid. No data was deleted.");
+  const expectedManagedRoot = path.resolve(storageRoot, "PHASESHIFT");
+  if (path.resolve(managedRoot) !== expectedManagedRoot || path.resolve(storageRoot) === expectedManagedRoot) throw new Error("Update cleanup refused: managed-folder boundary is invalid. No data was deleted.");
+  let rootStat;
+  try { rootStat = await fsp.lstat(storageRoot); } catch { throw new Error(`Saved storage location unavailable: ${storageRoot}. Reconnect it; nothing was cleaned.`); }
+  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error("Update cleanup refused: storage location is not a normal directory.");
+  let managedStat = null;
+  try {
+    managedStat = await fsp.lstat(expectedManagedRoot);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw new Error(`Could not inspect previous managed folder: ${error.message}`);
+  }
+  if (!managedStat) {
+    // The selected managed folder may have been removed between installs.
+    // Recreate its ownership marker before the library service can create
+    // library-data, otherwise the setup wizard will correctly reject it as
+    // an unowned pre-existing folder.
+    await fsp.mkdir(expectedManagedRoot, { recursive: false });
+    await fsp.writeFile(
+      path.join(expectedManagedRoot, ".phaseshift-managed-root"),
+      "PHASESHIFT managed data root v1\n",
+      "utf8",
+    );
+  }
+  if (managedStat) {
+    if (managedStat.isSymbolicLink() || !managedStat.isDirectory()) throw new Error("Update cleanup refused: managed folder is a link or not a normal directory.");
+    const ownershipMarker = path.join(expectedManagedRoot, ".phaseshift-managed-root");
+    let markerStat;
+    try {
+      markerStat = await fsp.lstat(ownershipMarker);
+    } catch (error) {
+      throw new Error(`Update cleanup refused: PHASESHIFT ownership marker is missing or unreadable. No files were deleted. ${error.message}`);
+    }
+    if (!markerStat.isFile() || markerStat.isSymbolicLink()) throw new Error("Update cleanup refused: PHASESHIFT ownership marker is invalid. No files were deleted.");
+    const markerContents = await fsp.readFile(ownershipMarker, "utf8");
+    if (markerContents !== "PHASESHIFT managed data root v1\n") throw new Error("Update cleanup refused: PHASESHIFT ownership marker is not valid. No files were deleted.");
+
+    // Only the rebuildable AI environment is disposable during an app update.
+    // library-data contains user-imported audio, analysis and crates and must survive updates.
+    for (const directoryName of ["AI"]) {
+      const managedDirectory = path.join(expectedManagedRoot, directoryName);
+      let directoryStat;
+      try {
+        directoryStat = await fsp.lstat(managedDirectory);
+      } catch (error) {
+        if (error.code === "ENOENT") continue;
+        throw new Error(`Could not inspect managed folder ${directoryName}: ${error.message}`);
+      }
+      if (directoryStat.isSymbolicLink() || !directoryStat.isDirectory()) {
+        throw new Error(`Update cleanup refused: managed folder ${directoryName} is a link or not a normal directory.`);
+      }
+      await fsp.rm(managedDirectory, { recursive: true, force: false, maxRetries: 2, retryDelay: 200 });
+    }
+  }
+  const pointer = { storageRoot: path.resolve(storageRoot), managedRoot: expectedManagedRoot, appVersion: app.getVersion(), setupRequired: true, cleanupComplete: true, updatedAt: new Date().toISOString() };
+  await fsp.mkdir(path.dirname(configurationPath), { recursive: true });
+  const tempPath = `${configurationPath}.tmp`;
+  await fsp.writeFile(tempPath, JSON.stringify(pointer, null, 2), "utf8");
+  await fsp.rename(tempPath, configurationPath);
+}
+
 async function readAnalysisRuntimeEnvironment() {
   const configurationPath = path.join(app.getPath("userData"), "analysis-runtime.json");
+  let configuration;
   try {
     const configurationText = (await fsp.readFile(configurationPath, "utf8")).replace(/^\uFEFF/, "");
-    const configuration = JSON.parse(configurationText);
-    const pythonExecutable = String(configuration.pythonExecutable || "");
+    configuration = JSON.parse(configurationText);
+  } catch (error) {
+    if (error.code === "ENOENT") return {};
+    throw new Error(`The PHASESHIFT runtime configuration could not be read: ${error.message}`);
+  }
+
+  // A pre-managed 0.1 configuration has no selected storage root. Keep its existing
+  // userData/library-data working until the user explicitly completes storage setup.
+  if (!configuration.storageRoot && !configuration.managedRoot) return {};
+
+  if (configuration.setupRequired === true) {
+    // Keep the manual DJ/library service available while the optional analysis
+    // environment is being reinstalled. Use only the already-selected managed
+    // drive; never fall back to C: for a configured installation.
+    const pendingDataDirectory = String(
+      configuration.dataDirectory || path.join(String(configuration.managedRoot || ""), "library-data"),
+    );
+    if (!configuration.storageRoot || !path.isAbsolute(String(configuration.storageRoot)) ||
+        !configuration.managedRoot || !path.isAbsolute(String(configuration.managedRoot)) ||
+        !pendingDataDirectory || !path.isAbsolute(pendingDataDirectory)) {
+      throw new Error("PHASESHIFT has an invalid saved storage location. Repair storage setup before continuing.");
+    }
+    const resolvedStorageRoot = path.resolve(String(configuration.storageRoot));
+    const resolvedManagedRoot = path.resolve(String(configuration.managedRoot));
+    if (path.resolve(pendingDataDirectory) !== path.join(resolvedManagedRoot, "library-data") ||
+        path.resolve(resolvedManagedRoot) !== path.join(resolvedStorageRoot, "PHASESHIFT")) {
+      throw new Error("PHASESHIFT storage settings do not match the selected managed folder. No fallback location will be used.");
+    }
+    await fsp.mkdir(pendingDataDirectory, { recursive: true });
+    return {
+      PHASESHIFT_DATA_DIR: pendingDataDirectory,
+      PULSEGRID_DATA_DIR: pendingDataDirectory,
+    };
+  }
+
+  const configuredDataDirectory = String(configuration.dataDirectory || "");
+  const isWindowsRootRelative = /^[\\/](?![\\/])/.test(configuredDataDirectory);
+  if (!configuredDataDirectory || !path.isAbsolute(configuredDataDirectory) || isWindowsRootRelative) {
+    throw new Error("PHASESHIFT has a saved storage configuration that is invalid. Run storage setup again; the app will not use C: as a substitute.");
+  }
+  if (!fs.existsSync(configuredDataDirectory) || !fs.statSync(configuredDataDirectory).isDirectory()) {
+    throw new Error(`The configured PHASESHIFT storage location is unavailable: ${configuredDataDirectory}. Reconnect that drive and restart. PHASESHIFT will not fall back to C:.`);
+  }
+
+  const runtimeEnvironment = {
+    PHASESHIFT_DATA_DIR: configuredDataDirectory,
+    PULSEGRID_DATA_DIR: configuredDataDirectory,
+  };
+  const pythonExecutable = String(configuration.pythonExecutable || "");
+  if (pythonExecutable) {
+    if (!path.isAbsolute(pythonExecutable) || !fs.existsSync(pythonExecutable)) {
+      throw new Error(`The configured PHASESHIFT Python environment is missing: ${pythonExecutable}. Repair analysis setup on the selected drive.`);
+    }
     const ffmpegDirectory = String(configuration.ffmpegDirectory || "");
     const aiHome = String(configuration.aiHome || "");
     const modelDirectory = String(configuration.modelDirectory || "");
     const cacheDirectory = String(configuration.cacheDirectory || "");
     const tempDirectory = String(configuration.tempDirectory || "");
-    if (pythonExecutable && fs.existsSync(pythonExecutable)) {
-      const currentPath = process.env.PATH || "";
-      const pathEntries = ffmpegDirectory && fs.existsSync(ffmpegDirectory)
-        ? [ffmpegDirectory, currentPath]
-        : [currentPath];
-      const runtimeEnvironment = {
-        PULSEGRID_PYTHON: pythonExecutable,
-        PHASESHIFT_AI_PYTHON: String(configuration.aiPython || pythonExecutable),
-        PATH: pathEntries.filter(Boolean).join(path.delimiter),
-      };
-      if (aiHome && fs.existsSync(aiHome)) runtimeEnvironment.PHASESHIFT_AI_HOME = aiHome;
-      if (modelDirectory && fs.existsSync(modelDirectory)) {
-        runtimeEnvironment.PHASESHIFT_MODELS_DIR = modelDirectory;
-        runtimeEnvironment.HF_HOME = path.join(aiHome, "cache", "huggingface");
-        runtimeEnvironment.TORCH_HOME = path.join(aiHome, "cache", "torch");
+    const pathEntries = ffmpegDirectory && fs.existsSync(ffmpegDirectory)
+      ? [ffmpegDirectory, process.env.PATH || ""]
+      : [process.env.PATH || ""];
+    Object.assign(runtimeEnvironment, {
+      PULSEGRID_PYTHON: pythonExecutable,
+      PHASESHIFT_AI_PYTHON: String(configuration.aiPython || pythonExecutable),
+      PATH: pathEntries.filter(Boolean).join(path.delimiter),
+    });
+    for (const [label, directory] of [["AI runtime", aiHome], ["model", modelDirectory], ["cache", cacheDirectory], ["temporary", tempDirectory]]) {
+      if (!directory || !path.isAbsolute(directory) || !fs.existsSync(directory)) {
+        throw new Error(`The configured PHASESHIFT ${label} folder is unavailable: ${directory || "(not configured)"}. Repair setup on the selected drive.`);
       }
-      if (cacheDirectory && fs.existsSync(cacheDirectory)) {
-        runtimeEnvironment.XDG_CACHE_HOME = cacheDirectory;
-        runtimeEnvironment.PIP_CACHE_DIR = path.join(cacheDirectory, "pip");
-        runtimeEnvironment.UV_CACHE_DIR = path.join(cacheDirectory, "uv");
-      }
-      if (tempDirectory && fs.existsSync(tempDirectory)) {
-        runtimeEnvironment.TEMP = tempDirectory;
-        runtimeEnvironment.TMP = tempDirectory;
-      }
-      return runtimeEnvironment;
     }
-  } catch (error) {
-    if (error.code !== "ENOENT") console.warn("Could not read the PHASESHIFT analysis runtime configuration:", error.message);
+    runtimeEnvironment.PHASESHIFT_AI_HOME = aiHome;
+    runtimeEnvironment.PHASESHIFT_MODELS_DIR = modelDirectory;
+    runtimeEnvironment.HF_HOME = path.join(aiHome, "cache", "huggingface");
+    runtimeEnvironment.TORCH_HOME = path.join(aiHome, "cache", "torch");
+    runtimeEnvironment.XDG_CACHE_HOME = cacheDirectory;
+    runtimeEnvironment.PIP_CACHE_DIR = path.join(cacheDirectory, "pip");
+    runtimeEnvironment.UV_CACHE_DIR = path.join(cacheDirectory, "uv");
+    runtimeEnvironment.TEMP = tempDirectory;
+    runtimeEnvironment.TMP = tempDirectory;
   }
-  return {};
+  return runtimeEnvironment;
 }
 
 function launchAnalysisSetup() {
@@ -132,6 +253,7 @@ function launchAnalysisSetup() {
     backgroundColor: "#0b0f12",
     autoHideMenuBar: true,
     webPreferences: {
+      additionalArguments: [`--phaseshift-version=${app.getVersion()}`],
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
@@ -168,7 +290,7 @@ function launchAnalysisSetup() {
     "-AppDataPath", app.getPath("userData"),
     "-PulseGridRoot", pulseGridRoot(),
     "-AiRoot", aiRoot,
-    "-RuntimeRoot", "B:\\PHASESHIFT-AI",
+    "-AppVersion", app.getVersion(),
   ];
 
   sendSetupEvent("phaseshift:setup-status", {
@@ -279,12 +401,14 @@ async function startAiService(dataDirectory, analysisEnvironment) {
   }
 }
 
+
 async function startLocalService() {
   const root = pulseGridRoot();
   const serverPath = path.join(root, "digital-mixer", "server.mjs");
   const sessionToken = crypto.randomBytes(32).toString("hex");
-  const dataDirectory = path.join(app.getPath("userData"), "library-data");
   const analysisEnvironment = await readAnalysisRuntimeEnvironment();
+  const legacyDataDirectory = path.join(app.getPath("userData"), "library-data");
+  const dataDirectory = analysisEnvironment.PHASESHIFT_DATA_DIR || legacyDataDirectory;
   await startAiService(dataDirectory, analysisEnvironment);
 
   localService = utilityProcess.fork(serverPath, [], {
@@ -432,6 +556,7 @@ function createMainWindow(initialUrl = serviceUrl || errorPage("PHASESHIFT could
     backgroundColor: "#0b0f12",
     autoHideMenuBar: false,
     webPreferences: {
+      additionalArguments: [`--phaseshift-version=${app.getVersion()}`],
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
@@ -487,6 +612,7 @@ app.whenReady().then(async () => {
 
   installApplicationMenu();
   try {
+    await prepareCleanUpdate();
     await startLocalService();
     createMainWindow();
   } catch (error) {
