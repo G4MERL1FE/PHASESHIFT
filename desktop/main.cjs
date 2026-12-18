@@ -81,17 +81,25 @@ async function prepareCleanUpdate() {
   let rootStat;
   try { rootStat = await fsp.lstat(storageRoot); } catch { throw new Error(`Saved storage location unavailable: ${storageRoot}. Reconnect it; nothing was cleaned.`); }
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error("Update cleanup refused: storage location is not a normal directory.");
+  let managedStat = null;
   try {
-    const managedStat = await fsp.lstat(expectedManagedRoot);
+    managedStat = await fsp.lstat(expectedManagedRoot);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw new Error(`Could not inspect previous managed folder: ${error.message}`);
+  }
+  if (managedStat) {
     if (managedStat.isSymbolicLink() || !managedStat.isDirectory()) throw new Error("Update cleanup refused: managed folder is a link or not a normal directory.");
     const ownershipMarker = path.join(expectedManagedRoot, ".phaseshift-managed-root");
-    const markerStat = await fsp.lstat(ownershipMarker);
-    if (!markerStat.isFile() || markerStat.isSymbolicLink()) throw new Error("Update cleanup refused: PHASESHIFT ownership marker is missing or invalid. No files were deleted.");
+    let markerStat;
+    try {
+      markerStat = await fsp.lstat(ownershipMarker);
+    } catch (error) {
+      throw new Error(`Update cleanup refused: PHASESHIFT ownership marker is missing or unreadable. No files were deleted. ${error.message}`);
+    }
+    if (!markerStat.isFile() || markerStat.isSymbolicLink()) throw new Error("Update cleanup refused: PHASESHIFT ownership marker is invalid. No files were deleted.");
     const markerContents = await fsp.readFile(ownershipMarker, "utf8");
     if (markerContents !== "PHASESHIFT managed data root v1\\n") throw new Error("Update cleanup refused: PHASESHIFT ownership marker is not valid. No files were deleted.");
     await fsp.rm(expectedManagedRoot, { recursive: true, force: false, maxRetries: 2, retryDelay: 200 });
-  } catch (error) {
-    if (error.code !== "ENOENT") throw new Error(`Could not safely clean previous managed folder: ${error.message}`);
   }
   const pointer = { storageRoot: path.resolve(storageRoot), managedRoot: expectedManagedRoot, appVersion: app.getVersion(), setupRequired: true, cleanupComplete: true, updatedAt: new Date().toISOString() };
   await fsp.mkdir(path.dirname(configurationPath), { recursive: true });
