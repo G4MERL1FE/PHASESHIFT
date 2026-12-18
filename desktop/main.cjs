@@ -98,7 +98,7 @@ async function prepareCleanUpdate() {
     await fsp.mkdir(expectedManagedRoot, { recursive: false });
     await fsp.writeFile(
       path.join(expectedManagedRoot, ".phaseshift-managed-root"),
-      "PHASESHIFT managed data root v1\\n",
+      "PHASESHIFT managed data root v1\n",
       "utf8",
     );
   }
