@@ -98,8 +98,24 @@ async function prepareCleanUpdate() {
     }
     if (!markerStat.isFile() || markerStat.isSymbolicLink()) throw new Error("Update cleanup refused: PHASESHIFT ownership marker is invalid. No files were deleted.");
     const markerContents = await fsp.readFile(ownershipMarker, "utf8");
-    if (markerContents !== "PHASESHIFT managed data root v1\n") throw new Error("Update cleanup refused: PHASESHIFT ownership marker is not valid. No files were deleted.");
-    await fsp.rm(expectedManagedRoot, { recursive: true, force: false, maxRetries: 2, retryDelay: 200 });
+    if (markerContents !== "PHASESHIFT managed data root v1\\n") throw new Error("Update cleanup refused: PHASESHIFT ownership marker is not valid. No files were deleted.");
+
+    // Remove only PHASESHIFT-owned managed subdirectories. Keep the parent and
+    // ownership marker so unrelated files placed beside them are never swept up.
+    for (const directoryName of ["AI", "library-data"]) {
+      const managedDirectory = path.join(expectedManagedRoot, directoryName);
+      let directoryStat;
+      try {
+        directoryStat = await fsp.lstat(managedDirectory);
+      } catch (error) {
+        if (error.code === "ENOENT") continue;
+        throw new Error(`Could not inspect managed folder ${directoryName}: ${error.message}`);
+      }
+      if (directoryStat.isSymbolicLink() || !directoryStat.isDirectory()) {
+        throw new Error(`Update cleanup refused: managed folder ${directoryName} is a link or not a normal directory.`);
+      }
+      await fsp.rm(managedDirectory, { recursive: true, force: false, maxRetries: 2, retryDelay: 200 });
+    }
   }
   const pointer = { storageRoot: path.resolve(storageRoot), managedRoot: expectedManagedRoot, appVersion: app.getVersion(), setupRequired: true, cleanupComplete: true, updatedAt: new Date().toISOString() };
   await fsp.mkdir(path.dirname(configurationPath), { recursive: true });
