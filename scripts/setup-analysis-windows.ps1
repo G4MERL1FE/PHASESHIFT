@@ -40,6 +40,29 @@ try {
     if (-not [System.IO.Path]::IsPathRooted($SelectedRoot)) { throw "The selected location must be an absolute path." }
     if (-not (Test-Path -LiteralPath $SelectedRoot -PathType Container)) { throw "The selected storage location is unavailable." }
 
+    # Reject symbolic-link roots and ordinary directory junctions. A volume mount point
+    # is allowed when it resolves to a different backing volume than its parent.
+    $CurrentPath = $SelectedRoot
+    while ($CurrentPath) {
+        $CurrentItem = Get-Item -LiteralPath $CurrentPath -Force -ErrorAction Stop
+        if ($CurrentItem.LinkType -eq "SymbolicLink") {
+            throw "The selected storage path contains a symbolic link. Choose the real folder path instead."
+        }
+        if ($CurrentItem.LinkType -eq "Junction") {
+            $ParentPath = Split-Path -Parent $CurrentPath
+            if ($ParentPath -and $ParentPath -ne $CurrentPath) {
+                $CurrentVolume = Get-Volume -FilePath $CurrentPath -ErrorAction Stop | Select-Object -First 1
+                $ParentVolume = Get-Volume -FilePath $ParentPath -ErrorAction Stop | Select-Object -First 1
+                if (-not $CurrentVolume -or -not $ParentVolume -or $CurrentVolume.UniqueId -eq $ParentVolume.UniqueId) {
+                    throw "The selected storage path contains a directory junction. Choose the real folder path instead."
+                }
+            }
+        }
+        $NextPath = Split-Path -Parent $CurrentPath
+        if (-not $NextPath -or $NextPath -eq $CurrentPath) { break }
+        $CurrentPath = $NextPath
+    }
+
     if ($ExistingConfiguration -and $ExistingConfiguration.storageRoot) {
         $PreviousRoot = [System.IO.Path]::GetFullPath([string]$ExistingConfiguration.storageRoot).TrimEnd('\')
         $SelectedRootComparable = $SelectedRoot.TrimEnd('\')
@@ -89,6 +112,8 @@ try {
 
     if (Test-Path -LiteralPath $ManagedRoot) {
         if (-not (Test-Path -LiteralPath $ManagedRoot -PathType Container)) { throw "The PHASESHIFT managed path exists but is not a directory." }
+        $ManagedItem = Get-Item -LiteralPath $ManagedRoot -Force
+        if ($ManagedItem.LinkType -eq "SymbolicLink" -or $ManagedItem.LinkType -eq "Junction") { throw "The PHASESHIFT managed folder must not be a symbolic link or junction." }
         $OwnershipMarker = Join-Path $ManagedRoot ".phaseshift-managed-root"
         if (-not (Test-Path -LiteralPath $OwnershipMarker -PathType Leaf)) { throw "The selected location already contains a PHASESHIFT folder that this app cannot verify as its own. Choose another parent folder; no existing files were changed." }
         $MarkerContents = [System.IO.File]::ReadAllText($OwnershipMarker)
