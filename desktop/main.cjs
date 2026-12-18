@@ -98,7 +98,7 @@ async function prepareCleanUpdate() {
     }
     if (!markerStat.isFile() || markerStat.isSymbolicLink()) throw new Error("Update cleanup refused: PHASESHIFT ownership marker is invalid. No files were deleted.");
     const markerContents = await fsp.readFile(ownershipMarker, "utf8");
-    if (markerContents !== "PHASESHIFT managed data root v1\\n") throw new Error("Update cleanup refused: PHASESHIFT ownership marker is not valid. No files were deleted.");
+    if (markerContents !== "PHASESHIFT managed data root v1\n") throw new Error("Update cleanup refused: PHASESHIFT ownership marker is not valid. No files were deleted.");
     await fsp.rm(expectedManagedRoot, { recursive: true, force: false, maxRetries: 2, retryDelay: 200 });
   }
   const pointer = { storageRoot: path.resolve(storageRoot), managedRoot: expectedManagedRoot, appVersion: app.getVersion(), setupRequired: true, cleanupComplete: true, updatedAt: new Date().toISOString() };
