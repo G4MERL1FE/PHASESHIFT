@@ -73,6 +73,9 @@ async function prepareCleanUpdate() {
     throw new Error(`Cannot safely read PHASESHIFT storage settings: ${error.message}`);
   }
   if (configuration.appVersion === app.getVersion() && configuration.cleanupComplete === true) return;
+  // Older 0.1 installations used Electron userData/library-data and have no managed-root metadata.
+  // Leave them untouched and allow the desktop app to continue in legacy mode until setup migrates them.
+  if (!configuration.storageRoot && !configuration.managedRoot) return;
   const storageRoot = String(configuration.storageRoot || "");
   const managedRoot = String(configuration.managedRoot || "");
   if (!storageRoot || !path.isAbsolute(storageRoot)) throw new Error("Update cleanup refused: saved storage location is invalid. No data was deleted.");
@@ -100,9 +103,9 @@ async function prepareCleanUpdate() {
     const markerContents = await fsp.readFile(ownershipMarker, "utf8");
     if (markerContents !== "PHASESHIFT managed data root v1\n") throw new Error("Update cleanup refused: PHASESHIFT ownership marker is not valid. No files were deleted.");
 
-    // Remove only PHASESHIFT-owned managed subdirectories. Keep the parent and
-    // ownership marker so unrelated files placed beside them are never swept up.
-    for (const directoryName of ["AI", "library-data"]) {
+    // Only the rebuildable AI environment is disposable during an app update.
+    // library-data contains user-imported audio, analysis and crates and must survive updates.
+    for (const directoryName of ["AI"]) {
       const managedDirectory = path.join(expectedManagedRoot, directoryName);
       let directoryStat;
       try {
@@ -134,6 +137,10 @@ async function readAnalysisRuntimeEnvironment() {
     if (error.code === "ENOENT") return {};
     throw new Error(`The PHASESHIFT runtime configuration could not be read: ${error.message}`);
   }
+
+  // A pre-managed 0.1 configuration has no selected storage root. Keep its existing
+  // userData/library-data working until the user explicitly completes storage setup.
+  if (!configuration.storageRoot && !configuration.managedRoot) return {};
 
   if (configuration.setupRequired === true) {
     throw new Error("PHASESHIFT has completed its clean update and needs its managed analysis environment reinstalled. Open Tools > Set up / repair AI & track analysis.");
@@ -213,6 +220,7 @@ function launchAnalysisSetup() {
     backgroundColor: "#0b0f12",
     autoHideMenuBar: true,
     webPreferences: {
+      additionalArguments: [`--phaseshift-version=${app.getVersion()}`],
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
@@ -515,6 +523,7 @@ function createMainWindow(initialUrl = serviceUrl || errorPage("PHASESHIFT could
     backgroundColor: "#0b0f12",
     autoHideMenuBar: false,
     webPreferences: {
+      additionalArguments: [`--phaseshift-version=${app.getVersion()}`],
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
