@@ -83,13 +83,6 @@ try {
         throw "Python 3.12 was not found. Install Python 3.12 and run setup again."
     }
 
-    $UvExecutable = Join-Path $ToolsRoot "Scripts\uv.exe"
-    if (-not (Test-Path $UvExecutable)) {
-        Write-Host "Installing uv on the selected drive..." -ForegroundColor Cyan
-        & py -3.12 -m pip install --disable-pip-version-check --no-warn-script-location --cache-dir $PipCache --prefix $ToolsRoot uv
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $UvExecutable)) { throw "Could not install uv on the selected drive." }
-    }
-
     $FfmpegCommand = Get-Command ffmpeg -ErrorAction SilentlyContinue
     if (-not $FfmpegCommand) { throw "FFmpeg was not found on PATH. Install FFmpeg, then reopen PHASESHIFT." }
     $FfmpegDirectory = Split-Path -Parent $FfmpegCommand.Source
@@ -114,6 +107,13 @@ try {
     $env:XDG_CACHE_HOME = $CacheRoot
     $env:TEMP = $TempRoot
     $env:TMP = $TempRoot
+
+    $UvExecutable = Join-Path $ToolsRoot "Scripts\uv.exe"
+    if (-not (Test-Path $UvExecutable)) {
+        Write-Host "Installing uv on the selected drive..." -ForegroundColor Cyan
+        & py -3.12 -m pip install --disable-pip-version-check --no-warn-script-location --cache-dir $PipCache --prefix $ToolsRoot uv
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $UvExecutable)) { throw "Could not install uv on the selected drive." }
+    }
 
 
 
