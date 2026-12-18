@@ -26,7 +26,8 @@ try {
     $ExistingConfigurationPath = Join-Path $AppDataPath "analysis-runtime.json"
     if (Test-Path -LiteralPath $ExistingConfigurationPath -PathType Leaf) {
         try {
-            $ExistingConfiguration = Get-Content -LiteralPath $ExistingConfigurationPath -Raw | ConvertFrom-Json
+            $ExistingConfigurationText = [System.IO.File]::ReadAllText($ExistingConfigurationPath).TrimStart([char]0xFEFF)
+            $ExistingConfiguration = $ExistingConfigurationText | ConvertFrom-Json
             if ($ExistingConfiguration.storageRoot -and (Test-Path -LiteralPath $ExistingConfiguration.storageRoot -PathType Container)) { $Picker.SelectedPath = [string]$ExistingConfiguration.storageRoot }
         } catch { Write-Host "Previous storage preference could not be read; please select the intended location." -ForegroundColor Yellow }
     }
@@ -39,12 +40,20 @@ try {
     if (-not [System.IO.Path]::IsPathRooted($SelectedRoot)) { throw "The selected location must be an absolute path." }
     if (-not (Test-Path -LiteralPath $SelectedRoot -PathType Container)) { throw "The selected storage location is unavailable." }
 
-    $Drive = [System.IO.Path]::GetPathRoot($SelectedRoot)
-    $Volume = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($Drive.TrimEnd('\'))'"
-    if (-not $Volume) { throw "Could not verify free space on the selected drive." }
+    if ($ExistingConfiguration -and $ExistingConfiguration.storageRoot) {
+        $PreviousRoot = [System.IO.Path]::GetFullPath([string]$ExistingConfiguration.storageRoot).TrimEnd('\')
+        $SelectedRootComparable = $SelectedRoot.TrimEnd('\')
+        if (-not [string]::Equals($PreviousRoot, $SelectedRootComparable, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "PHASESHIFT is already configured for $PreviousRoot. To protect your existing library, this setup will not silently move or abandon it. Keep the existing location selected."
+        }
+    }
+
+    # Get-Volume -FilePath resolves the actual backing volume, including mounted volumes.
+    $Volume = Get-Volume -FilePath $SelectedRoot -ErrorAction Stop | Select-Object -First 1
+    if (-not $Volume) { throw "Could not identify the volume containing the selected folder." }
     $RequiredBytes = 10GB
-    if ($Volume.FreeSpace -lt $RequiredBytes) {
-        throw ("The selected drive has less than 10 GB free. At least 10 GB is required; available: {0:N1} GB." -f ($Volume.FreeSpace / 1GB))
+    if ($Volume.SizeRemaining -lt $RequiredBytes) {
+        throw ("The selected volume has less than 10 GB free. At least 10 GB is required; available: {0:N1} GB." -f ($Volume.SizeRemaining / 1GB))
     }
 
     $Probe = Join-Path $SelectedRoot (".phaseshift-write-test-" + [guid]::NewGuid().ToString("N"))
@@ -61,16 +70,6 @@ try {
     $UvCache = Join-Path $CacheRoot "uv"
     $ModelRoot = Join-Path $RuntimeRoot "models"
     $TempRoot = Join-Path $RuntimeRoot "temp"
-
-    foreach ($directory in @($EnvironmentPath, $ToolsRoot, $CacheRoot, $PipCache, $UvCache, $ModelRoot, $TempRoot, $DataRoot)) {
-        New-Item -ItemType Directory -Force -Path $directory | Out-Null
-    }
-
-    $env:PIP_CACHE_DIR = $PipCache
-    $env:UV_CACHE_DIR = $UvCache
-    $env:XDG_CACHE_HOME = $CacheRoot
-    $env:TEMP = $TempRoot
-    $env:TMP = $TempRoot
 
     if (-not (Test-Path (Join-Path $PulseGridRoot "pyproject.toml"))) { throw "PulseGrid analysis project not found: $PulseGridRoot" }
     if (-not (Test-Path (Join-Path $PulseGridRoot "uv.lock"))) { throw "PulseGrid uv.lock is missing." }
@@ -95,6 +94,29 @@ try {
     if (-not $FfmpegCommand) { throw "FFmpeg was not found on PATH. Install FFmpeg, then reopen PHASESHIFT." }
     $FfmpegDirectory = Split-Path -Parent $FfmpegCommand.Source
 
+    if (Test-Path -LiteralPath $ManagedRoot) {
+        if (-not (Test-Path -LiteralPath $ManagedRoot -PathType Container)) { throw "The PHASESHIFT managed path exists but is not a directory." }
+        $OwnershipMarker = Join-Path $ManagedRoot ".phaseshift-managed-root"
+        if (-not (Test-Path -LiteralPath $OwnershipMarker -PathType Leaf)) { throw "The selected location already contains a PHASESHIFT folder that this app cannot verify as its own. Choose another parent folder; no existing files were changed." }
+        $MarkerContents = [System.IO.File]::ReadAllText($OwnershipMarker)
+        if ($MarkerContents -ne "PHASESHIFT managed data root v1`n") { throw "The existing PHASESHIFT ownership marker is invalid. No existing files were changed." }
+    } else {
+        New-Item -ItemType Directory -Path $ManagedRoot | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $ManagedRoot ".phaseshift-managed-root"), "PHASESHIFT managed data root v1`n", (New-Object System.Text.UTF8Encoding($false)))
+    }
+
+    foreach ($directory in @($EnvironmentPath, $ToolsRoot, $CacheRoot, $PipCache, $UvCache, $ModelRoot, $TempRoot, $DataRoot)) {
+        New-Item -ItemType Directory -Force -Path $directory | Out-Null
+    }
+
+    $env:PIP_CACHE_DIR = $PipCache
+    $env:UV_CACHE_DIR = $UvCache
+    $env:XDG_CACHE_HOME = $CacheRoot
+    $env:TEMP = $TempRoot
+    $env:TMP = $TempRoot
+
+
+
     $env:UV_PROJECT_ENVIRONMENT = $EnvironmentPath
     Write-Host "Installing analysis dependencies on $SelectedRoot. This may take several minutes..." -ForegroundColor Cyan
     & $UvExecutable sync --project $PulseGridRoot --frozen --no-dev --python $PythonExecutable
@@ -112,6 +134,7 @@ try {
         storageRoot = $SelectedRoot
         appVersion = $AppVersion
         setupRequired = $false
+        cleanupComplete = $true
         managedRoot = $ManagedRoot
         pythonExecutable = $EnvironmentPython
         aiPython = $EnvironmentPython
@@ -127,7 +150,7 @@ try {
     New-Item -ItemType Directory -Force -Path $AppDataPath | Out-Null
     $ConfigurationPath = Join-Path $AppDataPath "analysis-runtime.json"
     $TemporaryPath = "$ConfigurationPath.tmp"
-    Set-Content -Path $TemporaryPath -Value $Configuration -Encoding UTF8
+    [System.IO.File]::WriteAllText($TemporaryPath, $Configuration, (New-Object System.Text.UTF8Encoding($false)))
     Move-Item -Path $TemporaryPath -Destination $ConfigurationPath -Force
 
     Write-Host "Setup completed. All PHASESHIFT-managed data is under: $ManagedRoot" -ForegroundColor Green
