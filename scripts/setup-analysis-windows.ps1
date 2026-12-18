@@ -127,21 +127,9 @@ try {
         New-Item -ItemType Directory -Force -Path $directory | Out-Null
     }
 
-    # Migrate the 0.1 userData library before publishing the new dataDirectory pointer.
-    # Keep the original source untouched as a recovery copy; copying is repeatable if setup
-    # is interrupted, and the selected destination remains the authoritative new location.
-    $LegacyDataRoot = Join-Path $AppDataPath "library-data"
-    $IsLegacyConfiguration = (-not $ExistingConfiguration) -or (-not $ExistingConfiguration.storageRoot) -or (-not $ExistingConfiguration.managedRoot)
-    if ($IsLegacyConfiguration -and (Test-Path -LiteralPath $LegacyDataRoot -PathType Container)) {
-        $LegacyItems = @(Get-ChildItem -LiteralPath $LegacyDataRoot -Force -ErrorAction Stop)
-        if ($LegacyItems.Count -gt 0) {
-            Write-Host "Preserving the existing PHASESHIFT library in the selected location..." -ForegroundColor Cyan
-            foreach ($LegacyItem in $LegacyItems) {
-                Copy-Item -LiteralPath $LegacyItem.FullName -Destination $DataRoot -Recurse -Force -ErrorAction Stop
-            }
-            Write-Host "Existing library copied. The original userData copy has been retained as a recovery copy." -ForegroundColor Green
-        }
-    }
+    # This is a clean setup, not a migration. The previous userData library is
+    # deliberately left untouched as a recovery/source copy; no live library
+    # writes are copied or switched while the desktop service is running.
 
     $env:PIP_CACHE_DIR = $PipCache
     $env:UV_CACHE_DIR = $UvCache

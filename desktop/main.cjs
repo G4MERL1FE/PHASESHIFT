@@ -143,7 +143,28 @@ async function readAnalysisRuntimeEnvironment() {
   if (!configuration.storageRoot && !configuration.managedRoot) return {};
 
   if (configuration.setupRequired === true) {
-    throw new Error("PHASESHIFT has completed its clean update and needs its managed analysis environment reinstalled. Open Tools > Set up / repair AI & track analysis.");
+    // Keep the manual DJ/library service available while the optional analysis
+    // environment is being reinstalled. Use only the already-selected managed
+    // drive; never fall back to C: for a configured installation.
+    const pendingDataDirectory = String(
+      configuration.dataDirectory || path.join(String(configuration.managedRoot || ""), "library-data"),
+    );
+    if (!configuration.storageRoot || !path.isAbsolute(String(configuration.storageRoot)) ||
+        !configuration.managedRoot || !path.isAbsolute(String(configuration.managedRoot)) ||
+        !pendingDataDirectory || !path.isAbsolute(pendingDataDirectory)) {
+      throw new Error("PHASESHIFT has an invalid saved storage location. Repair storage setup before continuing.");
+    }
+    const resolvedStorageRoot = path.resolve(String(configuration.storageRoot));
+    const resolvedManagedRoot = path.resolve(String(configuration.managedRoot));
+    if (path.resolve(pendingDataDirectory) !== path.join(resolvedManagedRoot, "library-data") ||
+        path.resolve(resolvedManagedRoot) !== path.join(resolvedStorageRoot, "PHASESHIFT")) {
+      throw new Error("PHASESHIFT storage settings do not match the selected managed folder. No fallback location will be used.");
+    }
+    await fsp.mkdir(pendingDataDirectory, { recursive: true });
+    return {
+      PHASESHIFT_DATA_DIR: pendingDataDirectory,
+      PULSEGRID_DATA_DIR: pendingDataDirectory,
+    };
   }
 
   const configuredDataDirectory = String(configuration.dataDirectory || "");
