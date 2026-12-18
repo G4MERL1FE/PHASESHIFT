@@ -90,6 +90,18 @@ async function prepareCleanUpdate() {
   } catch (error) {
     if (error.code !== "ENOENT") throw new Error(`Could not inspect previous managed folder: ${error.message}`);
   }
+  if (!managedStat) {
+    // The selected managed folder may have been removed between installs.
+    // Recreate its ownership marker before the library service can create
+    // library-data, otherwise the setup wizard will correctly reject it as
+    // an unowned pre-existing folder.
+    await fsp.mkdir(expectedManagedRoot, { recursive: false });
+    await fsp.writeFile(
+      path.join(expectedManagedRoot, ".phaseshift-managed-root"),
+      "PHASESHIFT managed data root v1\\n",
+      "utf8",
+    );
+  }
   if (managedStat) {
     if (managedStat.isSymbolicLink() || !managedStat.isDirectory()) throw new Error("Update cleanup refused: managed folder is a link or not a normal directory.");
     const ownershipMarker = path.join(expectedManagedRoot, ".phaseshift-managed-root");
