@@ -131,7 +131,8 @@ try {
     # Keep the original source untouched as a recovery copy; copying is repeatable if setup
     # is interrupted, and the selected destination remains the authoritative new location.
     $LegacyDataRoot = Join-Path $AppDataPath "library-data"
-    if (Test-Path -LiteralPath $LegacyDataRoot -PathType Container) {
+    $IsLegacyConfiguration = (-not $ExistingConfiguration) -or (-not $ExistingConfiguration.storageRoot) -or (-not $ExistingConfiguration.managedRoot)
+    if ($IsLegacyConfiguration -and (Test-Path -LiteralPath $LegacyDataRoot -PathType Container)) {
         $LegacyItems = @(Get-ChildItem -LiteralPath $LegacyDataRoot -Force -ErrorAction Stop)
         if ($LegacyItems.Count -gt 0) {
             Write-Host "Preserving the existing PHASESHIFT library in the selected location..." -ForegroundColor Cyan
