@@ -127,6 +127,21 @@ try {
         New-Item -ItemType Directory -Force -Path $directory | Out-Null
     }
 
+    # Migrate the 0.1 userData library before publishing the new dataDirectory pointer.
+    # Keep the original source untouched as a recovery copy; copying is repeatable if setup
+    # is interrupted, and the selected destination remains the authoritative new location.
+    $LegacyDataRoot = Join-Path $AppDataPath "library-data"
+    if (Test-Path -LiteralPath $LegacyDataRoot -PathType Container) {
+        $LegacyItems = @(Get-ChildItem -LiteralPath $LegacyDataRoot -Force -ErrorAction Stop)
+        if ($LegacyItems.Count -gt 0) {
+            Write-Host "Preserving the existing PHASESHIFT library in the selected location..." -ForegroundColor Cyan
+            foreach ($LegacyItem in $LegacyItems) {
+                Copy-Item -LiteralPath $LegacyItem.FullName -Destination $DataRoot -Recurse -Force -ErrorAction Stop
+            }
+            Write-Host "Existing library copied. The original userData copy has been retained as a recovery copy." -ForegroundColor Green
+        }
+    }
+
     $env:PIP_CACHE_DIR = $PipCache
     $env:UV_CACHE_DIR = $UvCache
     $env:XDG_CACHE_HOME = $CacheRoot
