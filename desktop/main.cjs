@@ -8,6 +8,12 @@ const { app, BrowserWindow, Menu, shell, utilityProcess } = require("electron");
 app.setName("PHASESHIFT");
 app.setAppUserModelId("com.phaseshift.dj");
 
+if (process.argv.includes("--phaseshift-smoke-test") && process.env.PHASESHIFT_SMOKE_TEST_USER_DATA) {
+  const smokeTestUserData = path.resolve(process.env.PHASESHIFT_SMOKE_TEST_USER_DATA);
+  fs.mkdirSync(smokeTestUserData, { recursive: true });
+  app.setPath("userData", smokeTestUserData);
+}
+
 let mainWindow = null;
 let setupWindow = null;
 let localService = null;
