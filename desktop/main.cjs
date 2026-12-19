@@ -8,6 +8,12 @@ const { app, BrowserWindow, Menu, shell, utilityProcess } = require("electron");
 app.setName("PHASESHIFT");
 app.setAppUserModelId("com.phaseshift.dj");
 
+if (process.argv.includes("--phaseshift-smoke-test") && process.env.PHASESHIFT_SMOKE_TEST_USER_DATA) {
+  const smokeTestUserData = path.resolve(process.env.PHASESHIFT_SMOKE_TEST_USER_DATA);
+  fs.mkdirSync(smokeTestUserData, { recursive: true });
+  app.setPath("userData", smokeTestUserData);
+}
+
 let mainWindow = null;
 let setupWindow = null;
 let localService = null;
@@ -477,7 +483,29 @@ async function runDesktopSmokeTest() {
     throw new Error("The authenticated packaged library API did not return a valid track list.");
   }
 
-  console.log("PHASESHIFT desktop smoke test passed: service, interface, session and library API.");
+  await createMainWindow(serviceUrl, { showOnReady: false });
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    throw new Error("The packaged PHASESHIFT renderer window could not be created.");
+  }
+  const rendererStatus = await mainWindow.webContents.executeJavaScript(`new Promise((resolve) => {
+    const started = Date.now();
+    const check = () => {
+      const boot = document.getElementById("bootScreen");
+      const startupError = document.documentElement.dataset.startupError || "";
+      if (startupError) return resolve({ ready: false, error: startupError });
+      if (!boot) return resolve({ ready: false, error: "Startup screen was not found." });
+      if (boot.classList.contains("hidden")) return resolve({ ready: true });
+      if (Date.now() - started >= 30000) return resolve({ ready: false, error: "Startup screen remained visible after 30 seconds." });
+      setTimeout(check, 100);
+    };
+    check();
+  })`);
+  if (!rendererStatus.ready) {
+    throw new Error("The packaged PHASESHIFT renderer did not finish startup: " + rendererStatus.error);
+  }
+  mainWindow.close();
+
+  console.log("PHASESHIFT desktop smoke test passed: service, interface, session, library API and renderer startup.");
 }
 
 function errorPage(title, message) {
@@ -545,7 +573,7 @@ function installApplicationMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-function createMainWindow(initialUrl = serviceUrl || errorPage("PHASESHIFT could not start", startupError || "The local DJ service is unavailable.")) {
+function createMainWindow(initialUrl = serviceUrl || errorPage("PHASESHIFT could not start", startupError || "The local DJ service is unavailable."), { showOnReady = true } = {}) {
   mainWindow = new BrowserWindow({
     title: "PHASESHIFT",
     width: 1560,
@@ -589,11 +617,14 @@ function createMainWindow(initialUrl = serviceUrl || errorPage("PHASESHIFT could
   });
 
   mainWindow.webContents.on("will-attach-webview", (event) => event.preventDefault());
-  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.once("ready-to-show", () => { if (showOnReady) mainWindow?.show(); });
   mainWindow.on("closed", () => { mainWindow = null; });
-  mainWindow.loadURL(initialUrl).catch((error) => {
+  return mainWindow.loadURL(initialUrl).catch((error) => {
     startupError = error.message || String(error);
-    mainWindow?.loadURL(errorPage("Could not open PHASESHIFT", startupError));
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    return mainWindow.loadURL(errorPage("Could not open PHASESHIFT", startupError)).catch((fallbackError) => {
+      console.error("Could not display the PHASESHIFT startup error page:", fallbackError);
+    });
   });
 }
 
