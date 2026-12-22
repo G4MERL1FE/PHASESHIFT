@@ -524,6 +524,94 @@ function errorPage(title, message) {
 </html>`)}`;
 }
 
+let aboutWindow = null;
+
+function displayAppVersion(version) {
+  return String(version || "unknown").replace(/\.0$/, "");
+}
+
+function compareVersions(left, right) {
+  const a = String(left).split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const b = String(right).split(".").map((part) => Number.parseInt(part, 10) || 0);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    if ((a[index] || 0) !== (b[index] || 0)) return (a[index] || 0) > (b[index] || 0) ? 1 : -1;
+  }
+  return 0;
+}
+
+async function openAboutWindow() {
+  if (aboutWindow && !aboutWindow.isDestroyed()) {
+    aboutWindow.focus();
+    return;
+  }
+
+  const installedVersion = app.getVersion();
+  let latestVersion = null;
+  let updateMessage = "Could not check for updates. Check PHASESHIFT on GitHub.";
+  try {
+    const response = await fetch("https://api.github.com/repos/G4MERL1FE/PHASESHIFT/releases/latest", {
+      headers: { Accept: "application/vnd.github+json" },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.ok) {
+      const release = await response.json();
+      latestVersion = String(release.tag_name || "").replace(/^v/i, "");
+      if (latestVersion) {
+        const comparison = compareVersions(installedVersion, latestVersion);
+        updateMessage = comparison < 0
+          ? "An update is available."
+          : comparison === 0
+            ? "You are running the latest release."
+            : "This build is newer than the latest published release.";
+      }
+    } else if (response.status === 404) {
+      updateMessage = "No public release has been published yet.";
+    }
+  } catch {
+    // Version details remain available when offline; only the update check is unavailable.
+  }
+
+  const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[char]);
+  const installedLabel = displayAppVersion(installedVersion);
+  const latestLabel = latestVersion ? displayAppVersion(latestVersion) : "Not published";
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>About PHASESHIFT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f12;color:#e8eef1;font:14px/1.6 "Segoe UI",Arial,sans-serif}
+main{width:100%;padding:34px 38px;text-align:center} .mark{font-size:30px;font-weight:800;letter-spacing:.18em;color:#e8eef1}
+.sub{margin:3px 0 25px;color:#91a0a8;font-size:13px}.versions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 auto 18px;max-width:430px}
+.card{padding:15px 12px;border:1px solid #34424a;background:#121a1f;border-radius:8px}.label{display:block;color:#aab8bf;font-size:11px;text-transform:uppercase;letter-spacing:.1em}.value{display:block;margin-top:5px;font-size:22px;font-weight:700;color:#fff}
+.status{margin:0 auto 24px;max-width:430px;padding:10px 12px;border:1px solid #34424a;border-radius:6px;color:#c5d0d5;background:#10171b}
+.meta{color:#87969e;font-size:12px}button{margin-top:22px;padding:9px 28px;border:1px solid #52636c;border-radius:5px;background:#1c2a31;color:#f4f7f8;font:inherit;cursor:pointer}button:hover{background:#293b44}
+</style></head><body><main><div class="mark">PHASESHIFT</div><div class="sub">Local-first DJ workstation</div>
+<div class="versions"><div class="card"><span class="label">Installed version</span><span class="value">${escapeHtml(installedLabel)}</span></div>
+<div class="card"><span class="label">Latest release</span><span class="value">${escapeHtml(latestLabel)}</span></div></div>
+<div class="status">${escapeHtml(updateMessage)}</div>
+<div class="meta">Build version: ${escapeHtml(installedVersion)}<br>Electron ${escapeHtml(process.versions.electron)} · ${escapeHtml(process.platform)}</div>
+<button onclick="window.close()">Close</button></main></body></html>`;
+
+  aboutWindow = new BrowserWindow({
+    title: "About PHASESHIFT",
+    width: 540,
+    height: 390,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    modal: true,
+    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+    show: false,
+    backgroundColor: "#0b0f12",
+    autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  aboutWindow.on("closed", () => { aboutWindow = null; });
+  await aboutWindow.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+  aboutWindow.show();
+}
+
 function installApplicationMenu() {
   const template = [
     {
@@ -563,6 +651,11 @@ function installApplicationMenu() {
     {
       label: "Help",
       submenu: [
+        {
+          label: "About PHASESHIFT",
+          click: () => { void openAboutWindow(); },
+        },
+        { type: "separator" },
         {
           label: "PHASESHIFT on GitHub",
           click: () => shell.openExternal("https://github.com/G4MERL1FE/PHASESHIFT"),
