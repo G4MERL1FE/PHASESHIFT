@@ -527,7 +527,7 @@ function errorPage(title, message) {
 let aboutWindow = null;
 
 function displayAppVersion(version) {
-  return String(version || "unknown").replace(/\\.0$/, "");
+  return String(version || "unknown").replace(/\.0$/, "");
 }
 
 function compareVersions(left, right) {
