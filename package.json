@@ -1,6 +1,6 @@
 {
   "name": "phaseshift",
-  "version": "0.2.0",
+  "version": "0.200.0",
   "private": true,
   "description": "PHASESHIFT Windows DJ workstation",
   "main": "desktop/main.cjs",
@@ -8,7 +8,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
-    "check": "node --check desktop/main.cjs && node --check desktop/preload.cjs && node --check vendor/pulsegrid/digital-mixer/server.mjs && node --check vendor/pulsegrid/digital-mixer/app.js && node --check vendor/pulsegrid/digital-mixer/analysis-worker.js && node --check vendor/pulsegrid/digital-mixer/pitch-processor.js",
+    "check": "node --check desktop/main.cjs && node --check desktop/preload.cjs && node --check vendor/pulsegrid/digital-mixer/server.mjs && node --check vendor/pulsegrid/digital-mixer/app.js && node --check vendor/pulsegrid/digital-mixer/analysis-worker.js && node --check vendor/pulsegrid/digital-mixer/pitch-processor.js && node --check vendor/pulsegrid/digital-mixer/recording-processor.js",
     "test": "node --test vendor/pulsegrid/digital-mixer/*.test.mjs",
     "build:dir": "electron-builder --dir",
     "build:win": "electron-builder --win nsis --publish never"

@@ -153,10 +153,16 @@ try {
 
     $EnvironmentPython = Join-Path $EnvironmentPath "Scripts\python.exe"
     if (-not (Test-Path $EnvironmentPython)) { throw "The analysis environment Python executable is missing." }
+    # Explicitly repair NumPy in the exact interpreter that the desktop app will launch.
+    # This guards against a partially-created environment where uv sync returned
+    # successfully but the packaged app later reports "No module named numpy".
+    & $UvExecutable pip install --python $EnvironmentPython "numpy>=1.26,<2"
+    if ($LASTEXITCODE -ne 0) { throw "NumPy could not be installed into the PHASESHIFT analysis environment." }
+
     & $UvExecutable pip install --python $EnvironmentPython $AiRoot
     if ($LASTEXITCODE -ne 0) { throw "PHASESHIFT-AI could not be installed." }
 
-    & $EnvironmentPython -c "import librosa, numpy, pedalboard, pydub, pyloudnorm, scipy, soundfile, yaml, phaseshift_ai; print('Analysis libraries and PHASESHIFT-AI ready')"
+    & $EnvironmentPython -c "import sys, numpy, librosa, pedalboard, pydub, pyloudnorm, scipy, soundfile, yaml, phaseshift_ai; print('Analysis libraries and PHASESHIFT-AI ready'); print('Python: ' + sys.executable); print('NumPy: ' + numpy.__version__)"
     if ($LASTEXITCODE -ne 0) { throw "The analysis libraries failed their import check." }
 
     $Configuration = @{
