@@ -21,6 +21,7 @@ let aiService = null;
 let aiServiceUrl = null;
 let aiSessionToken = null;
 let serviceUrl = null;
+let localBootToken = null;
 let isQuitting = false;
 let startupError = null;
 
@@ -412,6 +413,7 @@ async function startLocalService() {
   const root = pulseGridRoot();
   const serverPath = path.join(root, "digital-mixer", "server.mjs");
   const sessionToken = crypto.randomBytes(32).toString("hex");
+  localBootToken = sessionToken;
   const analysisEnvironment = await readAnalysisRuntimeEnvironment();
   const legacyDataDirectory = path.join(app.getPath("userData"), "library-data");
   const dataDirectory = analysisEnvironment.PHASESHIFT_DATA_DIR || legacyDataDirectory;
@@ -429,6 +431,7 @@ async function startLocalService() {
       PULSEGRID_PORT: "0",
       PULSEGRID_DATA_DIR: dataDirectory,
       PULSEGRID_SESSION_TOKEN: sessionToken,
+      PULSEGRID_BOOT_TOKEN: sessionToken,
       PHASESHIFT_AI_URL: aiServiceUrl || "",
       PHASESHIFT_AI_TOKEN: aiSessionToken || "",
     },
@@ -666,7 +669,7 @@ function installApplicationMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-function createMainWindow(initialUrl = serviceUrl || errorPage("PHASESHIFT could not start", startupError || "The local DJ service is unavailable."), { showOnReady = true } = {}) {
+function createMainWindow(initialUrl = (serviceUrl ? serviceUrl + "?boot=" + encodeURIComponent(localBootToken || "") : errorPage("PHASESHIFT could not start", startupError || "The local DJ service is unavailable.")), { showOnReady = true } = {}) {
   mainWindow = new BrowserWindow({
     title: "PHASESHIFT",
     width: 1560,
